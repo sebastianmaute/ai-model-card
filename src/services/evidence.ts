@@ -8,9 +8,12 @@ import { AppError } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
 import { cardHash } from "@/domain/version-state";
 import { readOts } from "@/anchors/opentimestamps";
+import { ProofError } from "@/anchors/proof-error";
+import { isValidAt } from "@/evidence/certificate";
 import { checkEvidence } from "@/evidence/check";
-import { PREDICATE_TYPE, STATEMENT_TYPE, type Statement } from "@/evidence/format";
+import { PREDICATE_TYPE, STATEMENT_TYPE, type Envelope, type Signature, type Statement } from "@/evidence/format";
 import { publicKeyPem, signStatement } from "@/evidence/signing";
+import { logError } from "@/lib/action-result";
 import { readAnchors } from "./anchors";
 import { contentOf, record } from "./history";
 import { getVersion, type VersionDetail } from "./registry";
@@ -104,25 +107,63 @@ async function collect(db: Db, versionId: string, publicKey: string): Promise<St
   );
 }
 
+export type Signer = Readonly<{
+  key: KeyObject;
+  /** PEM texts: the certificate for the key, and then those that connect it to the CA. Can be empty. */
+  certificates: readonly string[];
+  /** Gets a timestamp for the signature, so that it can still be checked after the certificate has expired. */
+  timestamp: ((signature: Buffer) => Promise<Buffer>) | null;
+}>;
+
+const base64Of = (content: string | Buffer): string => Buffer.from(content).toString("base64");
+
+async function timestampsFor(sig: string, { timestamp }: Signer): Promise<Pick<Signature, "timestamps">> {
+  if (!timestamp) return {};
+  try {
+    return { timestamps: [{ type: "tsp", data: base64Of(await timestamp(Buffer.from(sig, "base64"))) }] };
+  } catch (error) {
+    if (!(error instanceof ProofError)) throw error;
+    // The package is still useful, and the checking tool mentions that the timestamp is missing.
+    logError(error);
+    return {};
+  }
+}
+
+async function signWith(statement: Statement, signer: Signer): Promise<Envelope> {
+  const envelope = signStatement(statement, signer.key);
+  const [certificate, ...intermediates] = signer.certificates.map(base64Of);
+  const signatures = await Promise.all(
+    envelope.signatures.map(async (signature) => ({
+      ...signature,
+      ...(certificate ? { certificate, intermediates } : {}),
+      ...(await timestampsFor(signature.sig, signer)),
+    })),
+  );
+  return { ...envelope, signatures };
+}
+
 /** Records the download first, so that the package itself shows who asked for it. */
 export async function createEvidence(
   db: Db,
   actor: Actor,
   versionId: string,
-  key: KeyObject,
+  signer: Signer,
 ): Promise<{ title: string; content: string }> {
+  if (signer.certificates.some((certificate) => !isValidAt(certificate, new Date()))) {
+    throw new AppError("The certificate of this registry is not valid at the moment. The administrator of the server has to renew it.");
+  }
   const { id, label, model } = await getVersion(db, versionId);
   await db.transaction((tx) =>
     record(tx, { action: "export_evidence", actorId: actor.id, modelId: model.id, versionId: id }),
   );
-  const content = signStatement(await collect(db, id, publicKeyPem(key)), key);
+  const envelope = await signWith(await collect(db, id, publicKeyPem(signer.key)), signer);
   // Never sign something that the checking tool would refuse.
-  const problems = (await checkEvidence(JSON.parse(content), {})).filter(({ result }) => result === "failed");
+  const problems = (await checkEvidence(envelope, {})).filter(({ result }) => result === "failed");
   if (problems.length > 0) {
     throw new AppError(
       `No evidence package can be made. ${problems.map(({ text }) => text).join(" ")} ` +
         "An admin or approver can find more on the integrity page.",
     );
   }
-  return { title: `${model.name} ${label}`, content };
+  return { title: `${model.name} ${label}`, content: JSON.stringify(envelope, null, 2) };
 }

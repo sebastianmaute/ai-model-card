@@ -88,9 +88,30 @@ Auditors only need Node.js 22 or later, and no connection:
 node verify-evidence.mjs FILE --key FINGERPRINT
 ```
 
-It exits with 0 if all checks passed, 1 if something is wrong, and 2 if it ran without `--key`: then nobody knows who signed the package. With `--timestamp-cert FINGERPRINT`, it also insists on the certificate of the timestamp service.
+It exits with 0 if all checks passed, 1 if something is wrong, and 2 if it ran without `--key` (or `--ca` and `--signer`, see below): then nobody knows who signed the package. With `--timestamp-cert FINGERPRINT`, it also insists on the certificate of the timestamp service.
 
 The package is an in-toto statement in a DSSE envelope, signed with ECDSA P-256, so other supply-chain tools can read it too. Its timestamps are standard `.tsr` and `.ots` files in Base64. They were made for the 64 characters of the chain hash as text.
+
+#### With a certificate from your company's CA (optional)
+
+Auditors who already trust your CA can then check the signer by name, without getting the fingerprint in another way.
+
+1. Create a request for the signing key. Git for Windows includes `openssl`. In Git Bash, put `MSYS_NO_PATHCONV=1` in front of the command:
+
+   ```
+   openssl req -new -key evidence-key.pem -subj "/CN=Model Card Registry" -out evidence.csr
+   ```
+
+2. Have your CA issue a certificate for digital signatures from it. Never send the key itself.
+3. Save the certificate in PEM format, followed by the certificates of any CAs in between, and set `EVIDENCE_CERTIFICATE_FILE` to its path. Restart the app. Later renewals do not need a restart.
+
+```
+node verify-evidence.mjs FILE --ca CA.pem --signer "Model Card Registry"
+```
+
+`CA.pem` is the root certificate, which the auditor should get from the CA. The name matters, because a CA certifies many other services too. The tool works offline, so it cannot see whether a certificate was revoked.
+
+If `TIMESTAMP_URL` is set as well, the app gets a timestamp for each package when it is downloaded, so that the package can still be checked after the certificate has expired (together with `--timestamp-cert`). This is the only connection that the web app itself makes to the outside. If the service does not answer, the package is made without the timestamp. While the certificate is expired, no packages can be made.
 
 **What it does not prove:** the signature shows that this registry issued the package. It is not a personal signature of the approver, and it does not show that the content of a card is true.
 

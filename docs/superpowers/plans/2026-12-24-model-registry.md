@@ -593,6 +593,36 @@ Added on 2026-12-24 at the user's request.
 - [ ] **Step 2:** Run; expect failures. **Step 3:** Implement. **Step 4:** Re-run; expect all to pass.
 - [ ] **Step 5:** Commit: `feat: add signed evidence packages and checking tool`.
 
+### Task 16: Certificates for evidence packages (built after Task 15)
+
+**Files:**
+- Create: `src/evidence/certificate.ts` (reading and checking), `src/evidence/findings.ts` (moved out of `check.ts`), `tests/certificate-authority.ts`
+- Modify: `src/evidence/{format,signing,check}.ts`, `src/anchors/rfc3161.ts` (timestamps for bytes), `src/lib/{env,evidence-key}.ts`, `src/services/evidence.ts`, the evidence route, `tools/verify-evidence.ts`, `README.md`, `.env.example`
+- Test: `tests/integration/certificates.test.ts`, `tests/unit/evidence-key.test.ts`
+
+**Interfaces:**
+- Setting, optional: `EVIDENCE_CERTIFICATE_FILE`, a PEM file with the certificate for the signing key first, then any intermediate certificates
+- Produces: `Signer = { key, certificates, timestamp: ((signature: Buffer) => Promise<Buffer>) | null }`, used by `createEvidence(db, actor, versionId, signer)`
+- The signature in the envelope gets the optional fields `certificate`, `intermediates` and `timestamps` (type `tsp`), as in-toto's Witness writes them
+- `node verify-evidence.mjs FILE --ca CA.pem --signer NAME` instead of, or together with, `--key`
+
+- [x] **Step 1: Write the failing tests**
+
+| Test | Assertion |
+|---|---|
+| `certificate from the company CA identifies the signer` | passes with `--ca` and `--signer`, also through an intermediate CA |
+| `wrong CA, wrong name or no certificate` | each fails; `--ca` without a name does not count as checked |
+| `certificate of another key` | fails, even without `--ca` |
+| `genuine certificate hidden among the intermediates` | fails |
+| `issuer that is not a CA, or exceeds its path length` | fails |
+| `expired certificate` | fails, unless a timestamp with an expected certificate shows that the signature is older |
+| `timestamp of another signature` | fails |
+| `timestamp service not reachable` | the package is still made, without a timestamp |
+| `expired or wrong certificate in the app` | clear message, no package |
+
+- [x] **Step 2:** Run; expect failures. **Step 3:** Implement. **Step 4:** Re-run; expect all to pass.
+- [x] **Step 5:** Commit: `feat: support company certificates for evidence packages`.
+
 ### Task 15: Full journey and documentation
 
 **Files:**

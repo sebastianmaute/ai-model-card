@@ -10,11 +10,23 @@ const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 const base64 = z.base64();
 const optionalText = z.string().nullable();
 
+/** The optional fields are the ones that in-toto's Witness uses. Certificates are Base64 of their PEM text. */
+const signature = z.object({
+  keyid: z.string(),
+  sig: base64,
+  certificate: base64.optional(),
+  intermediates: z.array(base64).optional(),
+  timestamps: z.array(z.object({ type: z.literal("tsp"), data: base64 })).optional(),
+});
+
 export const envelopeSchema = z.object({
   payloadType: z.literal(PAYLOAD_TYPE),
   payload: base64,
-  signatures: z.array(z.object({ keyid: z.string(), sig: base64 })).min(1),
+  signatures: z.array(signature).min(1),
 });
+
+export type Signature = z.infer<typeof signature>;
+export type Envelope = z.infer<typeof envelopeSchema>;
 
 const entryContent = z.object({
   id: z.string(),

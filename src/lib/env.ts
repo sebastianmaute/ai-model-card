@@ -31,6 +31,7 @@ const schema = z.object({
     .transform((value) => listOf(value.toLowerCase().replaceAll(":", "")))
     .refine((list) => list.every((part) => FINGERPRINT.test(part)), "must be SHA-256 fingerprints separated by commas"),
   EVIDENCE_KEY_FILE: z.string().default(""),
+  EVIDENCE_CERTIFICATE_FILE: z.string().default(""),
   BLOCKCHAIN_ANCHORING: z.enum(["off", "opentimestamps"], 'must be "off" or "opentimestamps"').default("off"),
 });
 

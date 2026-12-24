@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, onTestFinished, test } from "vitest";
+import { readCertificates } from "@/evidence/certificate";
 import { fingerprintOf, readSigningKey } from "@/evidence/signing";
+import { createCa } from "../certificate-authority";
 
 function newFolder(): string {
   const folder = mkdtempSync(join(tmpdir(), "key-"));
@@ -43,4 +45,22 @@ test("other kinds of keys are refused without showing them", () => {
     expect(() => readSigningKey(file)).toThrow("ECDSA P-256");
   }
   expect(() => readSigningKey(join(newFolder(), "none.pem"))).toThrow("EVIDENCE_KEY_FILE");
+});
+
+test("the certificate file must begin with the certificate for the signing key", async () => {
+  const key = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
+  const root = await createCa();
+  const issuing = await root.createAuthority("Test Issuing CA");
+  const certificate = await issuing.certify("Model Card Registry", key);
+  const file = join(newFolder(), "certificate.pem");
+  writeFileSync(file, `Bag Attributes\r\n${certificate}\n${issuing.pem}`.replaceAll("\n", "\r\n"));
+  const certificates = readCertificates(file, key);
+  expect(certificates).toHaveLength(2);
+  expect(certificates[0].replaceAll("\r", "").trim()).toBe(certificate.trim());
+
+  for (const content of ["secret text", issuing.pem, `${issuing.pem}${certificate}`, certificate.replace(/[A-Za-z]{20}/, "x")]) {
+    writeFileSync(file, content);
+    expect(() => readCertificates(file, key)).toThrow(/^The file named in EVIDENCE_CERTIFICATE_FILE/);
+  }
+  expect(() => readCertificates(join(newFolder(), "none.pem"), key)).toThrow("EVIDENCE_CERTIFICATE_FILE cannot be read");
 });

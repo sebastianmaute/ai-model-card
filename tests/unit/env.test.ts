@@ -24,6 +24,7 @@ test("a complete environment is accepted", () =>
     TIMESTAMP_CERTIFICATES: [],
     BLOCKCHAIN_ANCHORING: "off",
     EVIDENCE_KEY_FILE: "",
+    EVIDENCE_CERTIFICATE_FILE: "",
   }));
 
 test.each([

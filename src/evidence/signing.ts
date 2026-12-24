@@ -1,6 +1,6 @@
 import { createHash, createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { PAYLOAD_TYPE, type Statement } from "./format";
+import { PAYLOAD_TYPE, type Envelope, type Statement } from "./format";
 
 /** The name Node.js uses for P-256. */
 export const CURVE = "prime256v1";
@@ -53,15 +53,14 @@ export function readSigningKey(file: string): KeyObject {
   throw new Error("The file named in EVIDENCE_KEY_FILE does not contain an ECDSA P-256 private key.");
 }
 
-export function signStatement(statement: Statement, key: KeyObject): string {
+export function signStatement(statement: Statement, key: KeyObject): Envelope {
   const payload = Buffer.from(JSON.stringify(statement), "utf8");
   const sig = sign("sha256", signedBytes(payload), key).toString("base64");
-  const envelope = {
+  return {
     payloadType: PAYLOAD_TYPE,
     payload: payload.toString("base64"),
     signatures: [{ keyid: fingerprintOf(key), sig }],
   };
-  return JSON.stringify(envelope, null, 2);
 }
 
 export const isSignedBy = (payload: Buffer, signature: string, key: KeyObject): boolean =>

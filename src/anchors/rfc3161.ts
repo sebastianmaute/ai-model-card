@@ -29,8 +29,11 @@ const CLOCK_TOLERANCE_MS = 10 * 60 * 1000;
 export const isTooEarly = (provenAt: Date, entryTime: Date): boolean =>
   entryTime.getTime() - provenAt.getTime() > CLOCK_TOLERANCE_MS;
 
+/** What a timestamp is for. Text is taken as UTF-8. */
+type Content = string | Uint8Array;
+
 const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => new Uint8Array(bytes).buffer;
-const sha256Of = (data: string | Uint8Array): Buffer => createHash("sha256").update(data).digest();
+const sha256Of = (data: Content): Buffer => createHash("sha256").update(data).digest();
 
 function decode(bytes: Uint8Array): asn1js.AsnType {
   const { offset, result } = asn1js.fromBER(toArrayBuffer(bytes));
@@ -38,7 +41,7 @@ function decode(bytes: Uint8Array): asn1js.AsnType {
   return result;
 }
 
-function nameOf(names: pkijs.RelativeDistinguishedNames): string {
+export function nameOf(names: pkijs.RelativeDistinguishedNames): string {
   const name = names.typesAndValues.find(({ type }) => type === COMMON_NAME) ?? names.typesAndValues[0];
   return String(name?.value.valueBlock.value ?? "unknown");
 }
@@ -61,15 +64,15 @@ function open(proof: Uint8Array): Opened {
   return { signed, info: new pkijs.TSTInfo({ schema: decode(new Uint8Array(eContent.getValue())) }) };
 }
 
-async function check({ signed, info }: Opened, text: string): Promise<Timestamp> {
+async function check({ signed, info }: Opened, content: Content): Promise<Timestamp> {
   const { hashAlgorithm, hashedMessage } = info.messageImprint;
   const isForText =
-    hashAlgorithm.algorithmId === SHA256 && sha256Of(text).equals(hashedMessage.valueBlock.valueHexView);
+    hashAlgorithm.algorithmId === SHA256 && sha256Of(content).equals(hashedMessage.valueBlock.valueHexView);
   if (!isForText) throw new ProofError("The timestamp is for something else.");
 
   const { signatureVerified, signerCertificate } = await signed.verify({
     signer: 0,
-    data: toArrayBuffer(Buffer.from(text, "utf8")),
+    data: toArrayBuffer(typeof content === "string" ? Buffer.from(content, "utf8") : content),
     checkChain: false,
     extendedMode: true,
   });
@@ -97,12 +100,12 @@ async function asProofError<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Checks that a stored `.tsr` file is a correctly signed timestamp for this text. */
-export const readTimestamp = (proof: Uint8Array, text: string): Promise<Timestamp> =>
-  asProofError(async () => check(open(proof), text));
+/** Checks that a stored `.tsr` file is a correctly signed timestamp for this content. */
+export const readTimestamp = (proof: Uint8Array, content: Content): Promise<Timestamp> =>
+  asProofError(async () => check(open(proof), content));
 
-/** Gets a timestamp for the text. The service only receives the SHA-256 hash of it. */
-export async function requestTimestamp(url: string, text: string): Promise<Buffer> {
+/** Gets a timestamp for the content. The service only receives the SHA-256 hash of it. */
+export async function requestTimestamp(url: string, content: Content): Promise<Buffer> {
   // The first bit is zero, because the number must not be negative.
   const nonceBytes = randomBytes(NONCE_BYTES).map((byte, index) => (index === 0 ? (byte & 0x3f) | 0x40 : byte));
   const nonce = new asn1js.Integer({ valueHex: toArrayBuffer(nonceBytes) });
@@ -110,7 +113,7 @@ export async function requestTimestamp(url: string, text: string): Promise<Buffe
     version: 1,
     messageImprint: new pkijs.MessageImprint({
       hashAlgorithm: new pkijs.AlgorithmIdentifier({ algorithmId: SHA256, algorithmParams: new asn1js.Null() }),
-      hashedMessage: new asn1js.OctetString({ valueHex: toArrayBuffer(sha256Of(text)) }),
+      hashedMessage: new asn1js.OctetString({ valueHex: toArrayBuffer(sha256Of(content)) }),
     }),
     nonce,
     certReq: true,
@@ -124,7 +127,7 @@ export async function requestTimestamp(url: string, text: string): Promise<Buffe
   await asProofError(async () => {
     const opened = open(proof);
     if (!opened.info.nonce?.isEqual(nonce)) throw new ProofError("This is not an answer to this request.");
-    await check(opened, text);
+    await check(opened, content);
   });
   return proof;
 }

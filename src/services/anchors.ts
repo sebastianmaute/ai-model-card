@@ -43,9 +43,14 @@ type Position = Readonly<{ seq: number; hash: string }>;
 type Service = Readonly<{ method: AnchorMethod; provider: string; request: (hash: string) => Promise<Buffer> }>;
 type StoredAnchor = typeof historyAnchors.$inferSelect;
 
-async function requestFromSigner(url: string, hash: string, signers: readonly string[]): Promise<Buffer> {
-  const proof = await requestTimestamp(url, hash);
-  const { fingerprint } = await readTimestamp(proof, hash);
+/** Refuses the timestamp if its certificate is not one of the expected ones. */
+export async function requestFromSigner(
+  url: string,
+  content: string | Uint8Array,
+  signers: readonly string[],
+): Promise<Buffer> {
+  const proof = await requestTimestamp(url, content);
+  const { fingerprint } = await readTimestamp(proof, content);
   if (signers.length > 0 && !signers.includes(fingerprint)) {
     throw new ProofError(`The timestamp was signed with an unexpected certificate: ${fingerprint}`);
   }

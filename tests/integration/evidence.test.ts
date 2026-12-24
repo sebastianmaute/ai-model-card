@@ -17,6 +17,7 @@ import { anchorHead } from "@/services/anchors";
 import { createEvidence } from "@/services/evidence";
 import { getVersion, saveCard } from "@/services/registry";
 import { retire } from "@/services/workflow";
+import { createCa } from "../certificate-authority";
 import { startServer } from "../local-server";
 import { startCalendar } from "../test-calendar";
 import { createTimestampService } from "../timestamp-service";
@@ -26,7 +27,9 @@ import { FULL_CARD, db, makeApproved, makeDraft, makeUser, ownerPool } from "./h
 const request = vi.hoisted(() => ({ headers: new Headers() }));
 vi.mock("next/headers", () => ({ headers: async () => request.headers }));
 const setting = vi.hoisted(() => ({ key: null as unknown }));
-vi.mock("@/lib/evidence-key", () => ({ evidenceKey: () => setting.key }));
+vi.mock("@/lib/evidence-key", () => ({
+  evidenceSigner: () => setting.key && { key: setting.key, certificates: [], timestamp: null },
+}));
 
 const newKey = () => generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
 const key = newKey();
@@ -46,7 +49,11 @@ const failed = (findings: readonly Finding[]) => findings.filter(({ result }) =>
 const textOf = (findings: readonly Finding[]) => findings.map(({ text }) => text).join("\n");
 
 async function makeEvidence(versionId: string): Promise<Envelope> {
-  return JSON.parse((await createEvidence(db, await makeUser("viewer", "Vera Viewer"), versionId, key)).content);
+  return JSON.parse((await createEvidence(db, await makeUser("viewer", "Vera Viewer"), versionId, {
+    key,
+    certificates: [],
+    timestamp: null,
+  })).content);
 }
 
 /** Someone changes the content and signs it again with their own key. */
@@ -54,7 +61,7 @@ function resign(envelope: Envelope, change: (statement: Statement) => void, sign
   const statement = payloadOf(envelope);
   statement.predicate.publicKey = createPublicKey(signer).export({ type: "spki", format: "pem" });
   change(statement);
-  return JSON.parse(signStatement(statement, signer));
+  return signStatement(statement, signer) as Envelope;
 }
 
 test("real package passes", async () => {
@@ -204,6 +211,9 @@ test("the page sends the file only with a key, a session and from its own form",
   expect(owner).toBeTruthy();
 });
 
+// The tool runs in its own process, where the tests cannot move the clock.
+const ALWAYS = { validFrom: new Date("2020-01-01"), validTo: new Date("2045-01-01") };
+
 test("tool runs alone", async () => {
   const { versionId, owner } = await makeApproved();
   await retire(db, owner, versionId, { reason: "Replaced" });
@@ -229,6 +239,17 @@ test("tool runs alone", async () => {
   expect(await run(envelope)).toMatchObject({ code: 2, stdout: expect.stringContaining("not checked who signed") });
   expect((await run(envelope)).stdout).not.toContain("All checks passed");
   expect(await run(envelope, "--key", fingerprint, "--timestamp-cert", "0".repeat(64))).toMatchObject({ code: 0 });
+  // A company certificate can replace the fingerprint, but only together with the expected name.
+  const ca = await createCa(undefined, ALWAYS);
+  writeFileSync(join(folder, "ca.pem"), ca.pem);
+  const [signature] = envelope.signatures;
+  const certificate = Buffer.from(await ca.certify("Model Card Registry", key, ALWAYS)).toString("base64");
+  const certified = { ...envelope, signatures: [{ ...signature, certificate }] };
+  expect(await run(certified, "--ca", "ca.pem", "--signer", "Model Card Registry")).toMatchObject({ code: 0 });
+  expect(await run(certified, "--ca", "ca.pem", "--signer", "Payroll")).toMatchObject({ code: 1 });
+  expect(await run(certified, "--ca", "ca.pem")).toMatchObject({ code: 1, stderr: expect.stringContaining("Usage") });
+  expect(await run(certified, "--ca", "none.pem", "--signer", "x")).toMatchObject({ code: 1, stderr: expect.stringContaining("CA file") });
+  expect(await run(certified, "--ca", "file.json", "--signer", "x")).toMatchObject({ code: 1, stderr: expect.stringContaining("CA file") });
   expect(await run(envelope, "--key", "0".repeat(64))).toMatchObject({ code: 1 });
   expect(await run(resign(envelope, ({ predicate }) => (predicate.version.status = "approved")))).toMatchObject({
     code: 1,

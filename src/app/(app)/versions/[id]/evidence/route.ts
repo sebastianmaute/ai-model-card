@@ -4,7 +4,7 @@ import { AppError, NotFound } from "@/domain/errors";
 import { requireActor } from "@/lib/actor";
 import { downloadHeaders } from "@/lib/download";
 import { env } from "@/lib/env";
-import { evidenceKey } from "@/lib/evidence-key";
+import { evidenceSigner } from "@/lib/evidence-key";
 import { createEvidence } from "@/services/evidence";
 
 type Context = Readonly<{ params: Promise<{ id: string }> }>;
@@ -15,14 +15,14 @@ const CONTENT_TYPE = "application/vnd.dsse.envelope.v1+json";
 /** `POST`, because each download adds a history entry. */
 export async function POST(request: Request, { params }: Context): Promise<Response> {
   const actor = await requireActor();
-  const key = evidenceKey();
-  if (!key) notFound();
+  const signer = evidenceSigner();
+  if (!signer) notFound();
   // Another website must not be able to add history entries in the user's name.
   if (request.headers.get("origin") !== new URL(env().BETTER_AUTH_URL).origin) {
     return new Response("This request came from another website.", { status: 403 });
   }
   try {
-    const { title, content } = await createEvidence(getDb(), actor, (await params).id, key);
+    const { title, content } = await createEvidence(getDb(), actor, (await params).id, signer);
     return new Response(content, { headers: downloadHeaders(title, EXTENSION, CONTENT_TYPE) });
   } catch (error) {
     if (error instanceof NotFound) notFound();

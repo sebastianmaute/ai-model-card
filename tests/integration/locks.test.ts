@@ -25,17 +25,16 @@ async function waitsForHistory(): Promise<void> {
  * at that point: refer to the same row. If that has to wait too, both would wait for each other.
  */
 async function expectNoDeadlock(action: () => Promise<unknown>, table: string, id: string): Promise<void> {
-  await db.transaction(async (tx) => {
+  let running: Promise<unknown> = Promise.resolve();
+  const probe = db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${HISTORY_LOCK})`);
-    const running = action();
+    running = action();
     await waitsForHistory();
-    try {
-      await tx.execute(sql`SELECT 1 FROM ${sql.identifier(table)} WHERE id = ${id} FOR KEY SHARE NOWAIT`);
-    } finally {
-      // Ends this transaction, and with it the wait.
-      void running.catch(() => undefined);
-    }
+    await tx.execute(sql`SELECT 1 FROM ${sql.identifier(table)} WHERE id = ${id} FOR KEY SHARE NOWAIT`);
   });
+  // The end of this transaction also ends the wait of the action.
+  const [result] = await Promise.allSettled([probe.then(() => running), running, probe]);
+  expect(result).toMatchObject({ status: "fulfilled" });
 }
 
 test("deciding on a version does not block others who write history about it", async () => {
@@ -61,5 +60,4 @@ test("changes to users do not block what these users write", async () => {
   await expectNoDeadlock(() => updateUser(db, admin, other, { role: "viewer", isActive: true }), "users", other);
   await expectNoDeadlock(() => setPassword(db, admin, other, "another long password"), "users", admin.id);
   await expectNoDeadlock(() => changeOwnPassword(db, admin, PASSWORD, "a third long password"), "users", admin.id);
-  expect(true).toBe(true);
 });
