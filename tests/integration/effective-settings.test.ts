@@ -3,8 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, expect, test, vi } from "vitest";
-import type { Env } from "@/lib/env";
-import { evidenceSigner, evidenceStatus } from "@/lib/evidence-key";
+import { certificateOverview, evidenceSigner, evidenceStatus } from "@/lib/evidence-key";
 import { checkEvidence } from "@/evidence/check";
 import { anchorHead, anchorSettings } from "@/services/anchors";
 import { saveCertificate } from "@/services/certificate-settings";
@@ -79,8 +78,8 @@ test("without any setting, no provider is asked and any signer is accepted", asy
     signers: { value: null, isFromServer: false },
     certificates: { value: [], isFromServer: false },
   });
-  const settings = { ...NO_SERVER, BLOCKCHAIN_ANCHORING: "off" } as Env;
-  expect(await anchorSettings(db, settings)).toEqual({ timestampUrl: null, timestampSigners: null, blockchain: null });
+  const inForce = await effectiveSettings(db, NO_SERVER);
+  expect(anchorSettings(inForce, { BLOCKCHAIN_ANCHORING: "off" })).toEqual({ timestampUrl: null, timestampSigners: null, blockchain: null });
 });
 
 test("the commands use the settings from the app, and say whom they trust", async () => {
@@ -105,6 +104,10 @@ test("the commands use the settings from the app, and say whom they trust", asyn
   const removed = await runScript("scripts/verify-history.ts", {});
   expect(removed).toMatchObject({ code: 1, output: expect.stringContaining("unexpected certificate") });
   expect(removed.output).toContain("Trusted timestamp certificates (set in the app): none");
+  // Without a provider, the daily command still has to notice what is wrong.
+  const daily = await runScript("scripts/anchor-history.ts", {});
+  expect(daily).toMatchObject({ code: 1, output: expect.stringContaining("unexpected certificate") });
+  expect(daily.output).toContain("No outside proofs are switched on");
 }, 60_000);
 
 test("a package is signed with the certificate and timestamp from the app", async () => {
@@ -158,6 +161,10 @@ test("a certificate that does not fit or has expired makes packages unusable", a
   await changeSettings(db, admin, (current) => ({ ...current, certificates: [expired] }));
   expect(await evidenceStatus(db)).toMatchObject({ state: "unusable", message: expect.stringContaining("not valid at the moment") });
 
-  await changeSettings(db, admin, (current) => ({ ...current, certificates: ["nonsense"] }));
-  expect(await evidenceStatus(db)).toMatchObject({ state: "unusable", message: expect.stringContaining("damaged") });
+  const valid = await ca.certify(NAME, key);
+  for (const certificates of [["nonsense"], [valid, "nonsense"]]) {
+    await changeSettings(db, admin, (current) => ({ ...current, certificates }));
+    expect(await evidenceStatus(db)).toMatchObject({ state: "unusable", message: expect.stringContaining("damaged") });
+    expect(await certificateOverview(db)).toMatchObject({ details: null, warning: expect.stringContaining("damaged") });
+  }
 });

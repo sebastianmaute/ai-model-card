@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { CertificateUpload, RemoveCertificateButton, RequestForm } from "@/components/certificate-form";
-import { ProviderForm, StopTrustingButton, TrustStoredButton } from "@/components/provider-form";
+import { ProviderForm, StopTrustingButton, SwitchOffButton, TrustStoredButton } from "@/components/provider-form";
 import { SettingsChanges, SignersTable, TrustedCertificates } from "@/components/settings-tables";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { getDb } from "@/db/client";
@@ -35,7 +35,14 @@ function Provider({ inForce, stored, others }: ProviderProps) {
         command <code>pnpm anchor-history</code> asks for one.
       </p>
       <p>{timestampUrl.value ? `Current provider: ${timestampUrl.value}` : "No provider is chosen."}</p>
-      <ProviderForm url={timestampUrl.value ?? ""} isUrlOnServer={timestampUrl.isFromServer} canTrust={!isEverythingOnServer} />
+      {timestampUrl.value && !timestampUrl.isFromServer && <SwitchOffButton />}
+      {/* The key resets the form when the saved address changes. */}
+      <ProviderForm
+        key={timestampUrl.value}
+        url={timestampUrl.value ?? ""}
+        isUrlOnServer={timestampUrl.isFromServer}
+        canTrust={!isEverythingOnServer}
+      />
       <h3 className="font-semibold">Trusted certificates</h3>
       <p className="text-sm text-muted-foreground">
         Someone who controls the whole database could also change this list. For the strongest protection, set the

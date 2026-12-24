@@ -116,6 +116,22 @@ test("other entries still need a subject", async () => {
   expect(await failureCode(db.transaction((tx) => record(tx, { action: "edit" })))).toBe("23514");
 });
 
+test.each([
+  ["nothing", null],
+  ["another shape", { settings: { timestampUrl: 5 } }],
+  ["no address", { settings: { ...NO_SETTINGS, timestampUrl: "x" } }],
+  ["no date", { settings: { ...NO_SETTINGS, trustedSigners: [{ fingerprint: "a", signer: "b", issuer: "c", expires: "d" }] } }],
+])("settings that someone damaged are reported, and trust nobody: %s", async (_name, snapshot) => {
+  const admin = await makeAdmin();
+  await db.transaction((tx) => record(tx, { action: "change_settings", actorId: admin.id, snapshot: snapshot as never }));
+  const nobody = { timestampUrl: null, trustedSigners: [], certificates: [] };
+  expect(await storedSettings(db)).toEqual(nobody);
+  expect(await settingsHistory(db, admin)).toMatchObject([{ settings: nobody }]);
+  expect((await verifyHistory(db)).problems).toEqual(["Entry 2 contains settings that cannot be read."]);
+  await setUrl(admin, URL);
+  expect((await storedSettings(db)).timestampUrl).toBe(URL);
+});
+
 test("only the latest changes are listed", async () => {
   const admin = await makeAdmin();
   for (let number = 0; number <= SETTINGS_HISTORY_LIMIT; number += 1) await setUrl(admin, `${URL}/${number}`);

@@ -25,7 +25,7 @@ const PROOF_STATES: Readonly<Record<Proof["state"], string>> = {
   damaged: "Damaged",
 };
 
-function Proofs({ proofs }: { proofs: readonly Proof[] }) {
+function Proofs({ proofs, isOn }: { proofs: readonly Proof[]; isOn: boolean }) {
   return (
     <section aria-labelledby="proofs" className="flex flex-col gap-3">
       <h2 id="proofs" className="text-lg font-semibold">
@@ -41,7 +41,12 @@ function Proofs({ proofs }: { proofs: readonly Proof[] }) {
         merkle root with a block explorer.
       </p>
       {proofs.length === 0 ? (
-        <p>There are no outside proofs yet. An admin can choose a timestamp provider on the Settings page.</p>
+        <p>
+          There are no outside proofs yet.{" "}
+          {isOn
+            ? "The daily command pnpm anchor-history adds them."
+            : "An admin can choose a timestamp provider on the Settings page."}
+        </p>
       ) : (
         <Table aria-label="Outside proofs">
           <TableHeader>
@@ -73,7 +78,7 @@ function Proofs({ proofs }: { proofs: readonly Proof[] }) {
 export default async function IntegrityPage() {
   const actor = await requireActor();
   const db = getDb();
-  const { signers } = await effectiveSettings(db, env());
+  const { signers, timestampUrl } = await effectiveSettings(db, env());
   const [{ entries, headHash, problems }, proofs, stored, changes, { warning }] = await orNotFound(
     Promise.all([
       integrityReport(db, actor, { timestampSigners: signers.value }),
@@ -121,7 +126,7 @@ export default async function IntegrityPage() {
           {problems.length > SHOWN_PROBLEMS && <li>And {problems.length - SHOWN_PROBLEMS} more.</li>}
         </ul>
       )}
-      <Proofs proofs={proofs} />
+      <Proofs proofs={proofs} isOn={timestampUrl.value !== null || env().BLOCKCHAIN_ANCHORING !== "off"} />
       <section aria-labelledby="settings" className="flex flex-col gap-3">
         <h2 id="settings" className="text-lg font-semibold">
           Trusted certificates and settings

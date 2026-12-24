@@ -10,6 +10,7 @@ import { listHashes } from "./component-rows";
 import { findingDifferences, withEntry, type RecordedFindings } from "./finding-integrity";
 import { contentOf } from "./history";
 import { listVersions, type VersionDetail } from "./registry";
+import { readSettings } from "./settings";
 import { recordOf } from "./snapshot";
 
 /** Entries can be large, so they are read in parts. */
@@ -55,9 +56,13 @@ function adminsAfter(admins: ReadonlySet<string>, { action, subjectUserId, snaps
   return new Set(role === "admin" && isActive ? [...others, subjectUserId] : others);
 }
 
-function settingsProblems(admins: ReadonlySet<string>, { action, actorId, seq }: Entry): string[] {
-  if (action !== "change_settings" || (actorId !== null && admins.has(actorId))) return [];
-  return [`Entry ${seq} changed the settings, but not by someone who was an admin at that time.`];
+function settingsProblems(admins: ReadonlySet<string>, { action, actorId, seq, snapshot }: Entry): string[] {
+  if (action !== "change_settings") return [];
+  const isByAdmin = actorId !== null && admins.has(actorId);
+  return [
+    ...(isByAdmin ? [] : [`Entry ${seq} changed the settings, but not by someone who was an admin at that time.`]),
+    ...(readSettings(snapshot) ? [] : [`Entry ${seq} contains settings that cannot be read.`]),
+  ];
 }
 
 async function checkVersions(

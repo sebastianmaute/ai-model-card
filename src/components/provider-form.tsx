@@ -93,13 +93,27 @@ export function ProviderForm({ url, isUrlOnServer, canTrust }: ProviderFormProps
             Trust and save
           </Button>
         )}
-        {url !== "" && !isUrlOnServer && (
-          <Button type="button" variant="outline" disabled={isPending} onClick={() => run(switchProviderOffAction, () => change(""))}>
-            Switch off
-          </Button>
-        )}
       </div>
     </form>
+  );
+}
+
+/** Outside the form above, because a dialog in it would also submit that form. */
+export function SwitchOffButton() {
+  return (
+    <FormDialog
+      trigger={
+        <Button variant="outline" className="self-start">
+          Switch off
+        </Button>
+      }
+      title="Switch the timestamp provider off"
+      description="There will be no new timestamps for the history or for evidence packages. Stored proofs are kept and still checked."
+      submitLabel="Switch off"
+      action={() => switchProviderOffAction()}
+    >
+      {() => null}
+    </FormDialog>
   );
 }
 
@@ -112,7 +126,7 @@ export function StopTrustingButton({ signer }: { signer: TrustedSigner }) {
         </Button>
       }
       title={`Stop trusting ${signer.signer}`}
-      description="Stored proofs that were signed with this certificate will be reported as “unexpected signer” on the Integrity page and by the daily commands."
+      description="Stored proofs that were signed with this certificate will be reported as “unexpected signer” on the Integrity page and by the daily commands. If the current provider still uses this certificate, its new timestamps will be refused."
       submitLabel="Stop trusting"
       action={() => removeSignerAction(signer.fingerprint)}
     >

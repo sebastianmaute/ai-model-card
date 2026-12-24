@@ -91,6 +91,7 @@ test("an approver sees the trusted certificates on Integrity, but no buttons", a
   await page.goto("/integrity");
   await expect(page.getByRole("table", { name: "Trusted certificates" })).toContainText("Test Timestamp Service");
   await expect(page.getByRole("table", { name: "Changes" })).toContainText("Test admin");
+  await expect(page.getByText("The daily command pnpm anchor-history adds them.")).toBeVisible();
   await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
   await expectAccessible(page);
 });
@@ -98,9 +99,12 @@ test("an approver sees the trusted certificates on Integrity, but no buttons", a
 test("stop trusting asks first and says what happens", async ({ openAs }) => {
   const page = await openSettings(openAs("admin"));
   await page.getByRole("button", { name: "Switch off" }).click();
+  await expect(page.getByRole("dialog")).toContainText("no new timestamps");
+  await page.getByRole("dialog").getByRole("button", { name: "Switch off" }).click();
   await expect(page.getByText("No provider is chosen.")).toBeVisible();
   await page.getByRole("button", { name: "Stop trusting Test Timestamp Service" }).click();
   await expect(page.getByRole("dialog")).toContainText("will be reported as “unexpected signer”");
+  await expect(page.getByRole("dialog")).toContainText("its new timestamps will be refused");
   await expectAccessible(page);
   await page.getByRole("dialog").getByRole("button", { name: "Stop trusting" }).click();
   await expect(page.getByText("No certificate is trusted")).toBeVisible();

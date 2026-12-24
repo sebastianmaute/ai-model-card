@@ -7,7 +7,7 @@ import { historyAnchors, historyEntries, type AnchorMethod } from "@/db/schema";
 import { PermissionDenied } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
 import type { Env } from "@/lib/env";
-import { effectiveSettings } from "./settings";
+import type { EffectiveSettings } from "./settings";
 
 const OPENTIMESTAMPS = "OpenTimestamps";
 const SHOWN_PROOFS = 100;
@@ -21,8 +21,7 @@ export type AnchorSettings = Readonly<{
   blockchain: Readonly<{ calendars: readonly string[]; isTrusted: (calendar: string) => boolean }> | null;
 }>;
 
-export async function anchorSettings(db: DbOrTx, env: Env): Promise<AnchorSettings> {
-  const { timestampUrl, signers } = await effectiveSettings(db, env);
+export function anchorSettings({ timestampUrl, signers }: EffectiveSettings, env: Pick<Env, "BLOCKCHAIN_ANCHORING">): AnchorSettings {
   return {
     timestampUrl: timestampUrl.value,
     timestampSigners: signers.value,

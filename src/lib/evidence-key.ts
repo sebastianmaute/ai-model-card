@@ -37,6 +37,7 @@ function checkStored(certificates: readonly string[], key: KeyObject): readonly 
   if (own === undefined) return certificates;
   let fits: boolean;
   try {
+    certificates.forEach(describeCertificate);
     fits = belongsTo(own, key);
   } catch {
     throw new EvidenceUnusable("The stored certificate is damaged. An administrator can replace it on the Settings page.");
