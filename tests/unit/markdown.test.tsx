@@ -57,6 +57,11 @@ test.each([
   ["web addresses", "www.a.b ".repeat(12_000)],
   ["HTML", "<a ".repeat(33_000)],
   ["underlined headings", "a\n=\n".repeat(25_000)],
+  ["underlined headings with empty lines", "a\n=\n\n".repeat(20_000)],
+  ["underlined headings with some empty lines", `${"a\n=\n".repeat(1_000)}\n`.repeat(24)],
+  ["as many underlined headings as allowed", "a\n=\n\n".repeat(1_000)],
+  ["HTML in lines", "<a\n".repeat(33_000)],
+  ["as much HTML in lines as allowed, in many paragraphs", `${"<a\n".repeat(1_000)}\n`.repeat(33)],
   ["underlined headings in quotes", "> a\n> -\n".repeat(12_000)],
 ])("hard to format text is still shown, and quickly: %s", (_name, text) => {
   // Computing time of this thread, because the clock also counts waiting for other programs.
