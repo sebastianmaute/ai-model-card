@@ -91,7 +91,8 @@ export function DamagedSettings({ changes: [newest] }: { changes: readonly Setti
       <AlertDescription>
         The settings saved in the app are damaged, so the app uses none of them. Someone may have changed the database
         directly: look at the Integrity page. As soon as an admin saves a setting here, it replaces the damaged ones, and
-        the others have to be chosen again.
+        the others have to be chosen again. Until the certificate from your CA is uploaded again or set on the server,
+        evidence packages are signed without it.
       </AlertDescription>
     </Alert>
   );
@@ -129,7 +130,7 @@ export function SettingsChanges({ changes }: { changes: readonly SettingsHistory
           {changes.map(({ id, at, actorName, settings }) => (
             <TableRow key={id}>
               <TableCell>{formatDateTime(at)}</TableCell>
-              <TableCell>{actorName ?? "Unknown"}</TableCell>
+              <TableCell className="min-w-32 wrap-anywhere whitespace-normal">{actorName ?? "Unknown"}</TableCell>
               <SettingsCells settings={settings} />
             </TableRow>
           ))}

@@ -28,8 +28,8 @@ function UserTable({ users }: { users: readonly UserRow[] }) {
       <TableBody>
         {users.map((user) => (
           <TableRow key={user.id}>
-            <TableCell>{user.name}</TableCell>
-            <TableCell>{user.email}</TableCell>
+            <TableCell className="min-w-32 wrap-anywhere whitespace-normal">{user.name}</TableCell>
+            <TableCell className="min-w-40 wrap-anywhere whitespace-normal">{user.email}</TableCell>
             <TableCell>{ROLE_LABELS[user.role]}</TableCell>
             <TableCell>
               <Badge variant={user.isActive ? "secondary" : "destructive"}>
@@ -68,11 +68,11 @@ function HistoryTable({ entries }: { entries: readonly AccountHistoryRow[] }) {
         {entries.map((entry) => (
           <TableRow key={entry.id}>
             <TableCell>{formatDateTime(entry.at)}</TableCell>
-            <TableCell>{entry.subjectName}</TableCell>
+            <TableCell className="min-w-32 wrap-anywhere whitespace-normal">{entry.subjectName}</TableCell>
             <TableCell>{HISTORY_LABELS[entry.action]}</TableCell>
             {/* Entries about accounts only ever hold account snapshots. */}
             <TableCell>{entry.snapshot ? describeAccount(entry.snapshot as AccountSnapshot) : ""}</TableCell>
-            <TableCell>{entry.actorName ?? "Command line"}</TableCell>
+            <TableCell className="min-w-32 wrap-anywhere whitespace-normal">{entry.actorName ?? "Command line"}</TableCell>
           </TableRow>
         ))}
       </TableBody>

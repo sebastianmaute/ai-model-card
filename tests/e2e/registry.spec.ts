@@ -104,3 +104,37 @@ test("registry and review queue are accessible", async ({ openAs }) => {
   await expect(page.getByRole("row").filter({ hasText: group })).toHaveCount(1);
   await expectAccessible(page);
 });
+
+test("a page after the last one leads to the last one", async ({ openAs }) => {
+  const name = uniqueName("Last");
+  await seedVersion({ name, status: "approved" });
+  const page = await openAs("viewer");
+  await page.goto(`/?text=${encodeURIComponent(name)}&page=7`);
+  await expect(page.getByRole("row").filter({ hasText: name })).toHaveCount(1);
+  await expect(page.getByText("1 version, page 1 of 1")).toBeVisible();
+  await expect(page).not.toHaveURL(/page=/);
+});
+
+test("very long words do not stretch the tables", async ({ openAs }) => {
+  const word = `${uniqueName("Long").replaceAll(" ", "")}${"W".repeat(150)}`;
+  const versionId = await seedVersion({
+    name: word,
+    label: "V".repeat(50),
+    status: "approved",
+    origin: "third_party",
+    provider: "P".repeat(200),
+    conditions: "C".repeat(300),
+  });
+  const page = await openAs("viewer");
+  const widths = (table: string) =>
+    page.getByRole("table", { name: table }).getByRole("cell").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
+  await page.goto(`/?text=${word}`);
+  expect(Math.max(...(await widths("Models")))).toBeLessThan(400);
+  await page.goto(`/versions/${versionId}`);
+  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(await overflow()).toBe(0);
+  await page.getByRole("heading", { level: 1 }).getByRole("link").click();
+  await expect(page.getByRole("table", { name: "Versions" })).toBeVisible();
+  expect(Math.max(...(await widths("Versions")))).toBeLessThan(700);
+  expect(await overflow()).toBe(0);
+});

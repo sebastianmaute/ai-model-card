@@ -22,6 +22,7 @@ test("a damaged change does not look as if the admin had chosen nothing", () => 
 test("only if the newest settings are damaged, there is a warning", () => {
   const warning = (...changes: SettingsHistoryRow[]) => renderToStaticMarkup(<DamagedSettings changes={changes} />);
   expect(warning(damaged, nothing)).toContain("The settings saved in the app are damaged");
+  expect(warning(damaged)).toContain("evidence packages are signed without it");
   expect(warning(nothing, damaged)).toBe("");
   expect(warning()).toBe("");
 });

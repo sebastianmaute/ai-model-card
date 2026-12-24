@@ -1,4 +1,5 @@
 import { FULL_CARD } from "../full-card";
+import { record } from "@/services/history";
 import { getVersion, saveCard } from "@/services/registry";
 import { submit, withdraw } from "@/services/workflow";
 import { ownerDb, seedVersion, uniqueName, userId } from "./database";
@@ -82,7 +83,7 @@ test("outdated approval is refused", async ({ openAs }) => {
   await page.getByRole("button", { name: "Approve" }).click();
   await page.getByLabel("Valid until").fill("2999-12-31");
   await page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("Reload the page");
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("copy it first. Then reload the page");
   expect((await getVersion(ownerDb, versionId)).status).toBe("in_review");
 });
 
@@ -250,4 +251,47 @@ test("typed text survives the end of the session", async ({ openAs }) => {
   await page.context().addCookies(cookies);
   await page.getByRole("button", { name: "Save card" }).click();
   await expect(page.getByText("An hour of work")).toBeVisible();
+});
+
+test("every tab says which version it shows", async ({ openAs }) => {
+  const name = uniqueName("Titled");
+  const versionId = await seedVersion({ name });
+  const page = await openAs("model_owner");
+  const titles = {
+    "": `${name} 1.0`,
+    "/edit": `Edit ${name} 1.0`,
+    "/components": `Components of ${name} 1.0`,
+    "/findings": `Vulnerabilities of ${name} 1.0`,
+    "/history": `History of ${name} 1.0`,
+  };
+  for (const [path, title] of Object.entries(titles)) {
+    await page.goto(`/versions/${versionId}${path}`);
+    await expect(page).toHaveTitle(`${title} | Model Card Registry`);
+  }
+  await page.goto(`/models/${(await getVersion(ownerDb, versionId)).model.id}`);
+  await expect(page).toHaveTitle(`${name} | Model Card Registry`);
+
+  const visitor = await openAs(null);
+  await visitor.goto(`/versions/${versionId}`);
+  await expect(visitor).toHaveURL(/\/login$/);
+  await expect(visitor).toHaveTitle("Sign in | Model Card Registry");
+});
+
+test("a long history has pages, and names the uploaded file", async ({ openAs }) => {
+  const versionId = await seedVersion();
+  const { model } = await getVersion(ownerDb, versionId);
+  const entry = { action: "edit", actorId: model.ownerId, modelId: model.id, versionId } as const;
+  const componentFile = { name: "first-list.json", sha256: "a".repeat(64), uploadedAt: "2026-12-24T10:00:00.000Z" };
+  await ownerDb.transaction(async (tx) => {
+    await record(tx, { ...entry, snapshot: { componentFile } });
+    for (let i = 0; i < 100; i += 1) await record(tx, { ...entry, reason: `Change ${i}.` });
+  });
+  const page = await openAs("viewer");
+  await page.goto(`/versions/${versionId}/history`);
+  await expect(page.getByText("101 entries, page 1 of 2")).toBeVisible();
+  await expect(page.getByText("Change 99.")).toBeVisible();
+  await expect(page.getByText("first-list.json")).toHaveCount(0);
+  await page.getByRole("link", { name: "Next page" }).click();
+  await expect(page.getByText("Uploaded file: first-list.json")).toBeVisible();
+  await expect(page.getByText("Change 99.")).toHaveCount(0);
 });

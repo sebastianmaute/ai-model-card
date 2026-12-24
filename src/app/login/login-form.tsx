@@ -6,15 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
 import { loadPage } from "@/lib/load-page";
+import { messageFor } from "./message";
 
 const UNREACHABLE = "The server could not be reached. Please try again.";
-
-function messageFor(status: number): string {
-  if (status === 429) return "Too many attempts. Please wait a minute and try again.";
-  // The same text for an unknown email, a wrong password and a deactivated account.
-  if (status >= 400 && status < 500) return "Email or password is incorrect.";
-  return "Something went wrong. Please try again.";
-}
 
 export function LoginForm() {
   const [message, setMessage] = useState<string | null>(null);

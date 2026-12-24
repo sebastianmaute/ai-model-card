@@ -10,11 +10,15 @@ import { requireActor } from "@/lib/actor";
 import { formatDateTime } from "@/lib/dates";
 import { env } from "@/lib/env";
 import { SKIP_LABELS } from "@/lib/labels";
+import { versionTitle } from "@/lib/page-titles";
 import { orNotFound } from "@/lib/pages";
 import { listComponents, type StoredComponent } from "@/services/component-rows";
 import { getVersion, type VersionDetail } from "@/services/registry";
 
-export const metadata: Metadata = { title: "Components" };
+export async function generateMetadata({ params }: PageProps<"/versions/[id]/components">): Promise<Metadata> {
+  await requireActor();
+  return { title: await versionTitle((await params).id, (name) => `Components of ${name}`) };
+}
 
 const PAGE_SIZE = 100;
 const KINDS: Readonly<Record<string, string>> = ECOSYSTEMS;

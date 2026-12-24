@@ -41,10 +41,8 @@ export const config = {
   matcher: [
     {
       source: "/((?!api|_next/static|_next/image|favicon.ico).*)",
-      missing: [
-        { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
+      // Only sent by Next.js itself for parts of pages. Pages that a browser loads in advance need the policy.
+      missing: [{ type: "header", key: "next-router-prefetch" }],
     },
   ],
 };

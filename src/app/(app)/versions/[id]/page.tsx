@@ -19,12 +19,16 @@ import { evidenceStatus, type EvidenceStatus } from "@/lib/evidence-key";
 import { formatDate, formatDateTime, todayUtc } from "@/lib/dates";
 import { detailRows } from "@/lib/detail-rows";
 import { ORIGIN_LABELS, RISK_LABELS } from "@/lib/labels";
+import { versionTitle } from "@/lib/page-titles";
 import { orNotFound } from "@/lib/pages";
 import { summaryOptions } from "@/lib/summary-options";
 import { listFindings, summaryFor } from "@/services/finding-queries";
 import { factsOf, getVersion, type VersionDetail } from "@/services/registry";
 
-export const metadata: Metadata = { title: "Model card" };
+export async function generateMetadata({ params }: PageProps<"/versions/[id]">): Promise<Metadata> {
+  await requireActor();
+  return { title: await versionTitle((await params).id) };
+}
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (

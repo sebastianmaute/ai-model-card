@@ -18,6 +18,7 @@ import {
 import { requireActor } from "@/lib/actor";
 import { formatDateTime } from "@/lib/dates";
 import { ANSWER_LABELS, SEVERITY_LABELS } from "@/lib/labels";
+import { versionTitle } from "@/lib/page-titles";
 import { orNotFound } from "@/lib/pages";
 import { summaryOptions } from "@/lib/summary-options";
 import { listFindings, summaryFor, type FindingDetail } from "@/services/finding-queries";
@@ -25,7 +26,10 @@ import { suggestionsFor, type Suggestions } from "@/services/finding-takeover";
 import { MAX_AT_ONCE } from "@/services/findings";
 import { factsOf, getVersion } from "@/services/registry";
 
-export const metadata: Metadata = { title: "Vulnerabilities" };
+export async function generateMetadata({ params }: PageProps<"/versions/[id]/findings">): Promise<Metadata> {
+  await requireActor();
+  return { title: await versionTitle((await params).id, (name) => `Vulnerabilities of ${name}`) };
+}
 
 const PAGE_SIZE = 100;
 

@@ -25,7 +25,7 @@ export function RegistryTable({ label, rows }: RegistryTableProps) {
       <TableBody>
         {rows.map((row) => (
           <TableRow key={row.versionId}>
-            <TableCell className="min-w-40 font-medium whitespace-normal">
+            <TableCell className="min-w-40 font-medium wrap-anywhere whitespace-normal">
               <Link href={`/versions/${row.versionId}`} className="text-primary underline underline-offset-4">
                 {row.name}
               </Link>
@@ -33,9 +33,9 @@ export function RegistryTable({ label, rows }: RegistryTableProps) {
                 <p className="font-normal text-muted-foreground">You cannot review this version</p>
               )}
             </TableCell>
-            <TableCell>{row.label}</TableCell>
-            <TableCell>{row.ownerName}</TableCell>
-            <TableCell>
+            <TableCell className="min-w-20 wrap-anywhere whitespace-normal">{row.label}</TableCell>
+            <TableCell className="min-w-32 wrap-anywhere whitespace-normal">{row.ownerName}</TableCell>
+            <TableCell className="min-w-32 wrap-anywhere whitespace-normal">
               {ORIGIN_LABELS[row.origin]}
               {row.provider && ` (${row.provider})`}
             </TableCell>
@@ -43,7 +43,7 @@ export function RegistryTable({ label, rows }: RegistryTableProps) {
             <TableCell>
               <StatusBadge status={row.status} />
             </TableCell>
-            <TableCell className="min-w-48 whitespace-pre-wrap">{row.conditions}</TableCell>
+            <TableCell className="min-w-48 wrap-anywhere whitespace-pre-wrap">{row.conditions}</TableCell>
             <TableCell className="min-w-48 whitespace-normal">
               <VulnerabilityNotice summary={row.vulnerabilities} />
             </TableCell>

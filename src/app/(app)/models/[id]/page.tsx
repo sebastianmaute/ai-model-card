@@ -8,12 +8,16 @@ import { canManage } from "@/domain/lifecycle";
 import { requireActor } from "@/lib/actor";
 import { formatDate, todayUtc } from "@/lib/dates";
 import { ORIGIN_LABELS, RISK_LABELS } from "@/lib/labels";
+import { modelTitle } from "@/lib/page-titles";
 import { orNotFound } from "@/lib/pages";
 import { summaryOptions } from "@/lib/summary-options";
 import { getModel, type RegistryRow } from "@/services/queries";
 import { NewVersionDialog } from "./new-version-dialog";
 
-export const metadata: Metadata = { title: "Model" };
+export async function generateMetadata({ params }: PageProps<"/models/[id]">): Promise<Metadata> {
+  await requireActor();
+  return { title: await modelTitle((await params).id) };
+}
 
 function VersionTable({ versions }: { versions: readonly RegistryRow[] }) {
   return (
@@ -31,7 +35,7 @@ function VersionTable({ versions }: { versions: readonly RegistryRow[] }) {
       <TableBody>
         {versions.map((version) => (
           <TableRow key={version.versionId}>
-            <TableCell>
+            <TableCell className="min-w-20 wrap-anywhere whitespace-normal">
               <Link href={`/versions/${version.versionId}`} className="text-primary underline underline-offset-4">
                 {version.label}
               </Link>
@@ -39,7 +43,7 @@ function VersionTable({ versions }: { versions: readonly RegistryRow[] }) {
             <TableCell>
               <StatusBadge status={version.status} />
             </TableCell>
-            <TableCell className="whitespace-pre-wrap">{version.conditions}</TableCell>
+            <TableCell className="min-w-48 wrap-anywhere whitespace-pre-wrap">{version.conditions}</TableCell>
             <TableCell className="min-w-48 whitespace-normal">
               <VulnerabilityNotice summary={version.vulnerabilities} />
             </TableCell>

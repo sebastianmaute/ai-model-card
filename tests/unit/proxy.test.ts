@@ -1,6 +1,7 @@
+import { unstable_doesMiddlewareMatch as doesMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { expect, test } from "vitest";
-import { buildCsp, proxy } from "@/proxy";
+import { buildCsp, config, proxy } from "@/proxy";
 
 const production = buildCsp("abc", false);
 
@@ -24,4 +25,11 @@ test("each request gets its own nonce, also in the request that is rendered", ()
     return policy;
   });
   expect(policies[0]).not.toBe(policies[1]);
+});
+
+test("pages that a browser loads in advance have the policy too", () => {
+  const isCovered = (headers: Record<string, string>) => doesMatch({ config, nextConfig: {}, url: "/login", headers });
+  expect(isCovered({})).toBe(true);
+  expect(isCovered({ purpose: "prefetch" })).toBe(true);
+  expect(isCovered({ "sec-purpose": "prefetch" })).toBe(true);
 });

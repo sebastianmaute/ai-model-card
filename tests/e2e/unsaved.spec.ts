@@ -97,3 +97,33 @@ test.describe("without a connection", () => {
     await expect(user.getByText("Signing out failed. You are still signed in.")).toBeVisible();
   });
 });
+
+test.describe("after an update of the app", () => {
+  test.use({ allowedErrors: [/Failed to load resource/] });
+
+  test("a page from before says so, and keeps the text", async ({ openAs }) => {
+    const page = await openAs("model_owner");
+    await openCard(page);
+    const purpose = page.getByRole("textbox", { name: "Purpose" });
+    await purpose.fill("Typed before the update");
+    // The answer of a server that does not know the action of an older page.
+    await page.route("**/edit", (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({ status: 404, headers: { "x-nextjs-action-not-found": "1" }, contentType: "text/plain", body: "Server action not found." })
+        : route.fallback(),
+    );
+    await page.getByRole("button", { name: "Save card" }).click();
+    await expect(page.getByText("The app was updated after you opened this page, so nothing was saved.")).toBeVisible();
+    await expect(purpose).toHaveValue("Typed before the update");
+  });
+
+  test("a refused address is not called a wrong password", async ({ openAs }) => {
+    const page = await openAs(null);
+    await page.goto("/login");
+    await page.route("**/api/auth/**", (route) => route.fulfill({ status: 403, json: { message: "Invalid origin" } }));
+    await page.getByLabel("Email").fill("someone@example.test");
+    await page.getByLabel("Password").fill("some password");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByText(/The app does not accept sign-ins from this address/)).toBeVisible();
+  });
+});

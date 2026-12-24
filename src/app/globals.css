@@ -83,6 +83,11 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* Names can be one long word, which must not stretch the page. */
+  h1,
+  dd {
+    @apply wrap-anywhere;
+  }
 }
 
 /* Card text written in Markdown. Tailwind removes the browser's own styles for these elements. */

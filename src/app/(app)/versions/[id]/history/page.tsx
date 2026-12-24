@@ -1,17 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Pagination, pageOf } from "@/components/pagination";
 import { getDb } from "@/db/client";
-import type { AddedSnapshot, AnswerSnapshot, CardSnapshot, CheckSnapshot, EntrySnapshot } from "@/db/schema";
+import type { AddedSnapshot, AnswerSnapshot, CardSnapshot, CheckSnapshot, EntrySnapshot, FileSnapshot } from "@/db/schema";
 import { SECTIONS } from "@/domain/card";
 import { requireActor } from "@/lib/actor";
 import { formatDateTime } from "@/lib/dates";
 import { detailRows } from "@/lib/detail-rows";
 import { ANSWER_LABELS, HISTORY_LABELS, RISK_LABELS, SEVERITY_LABELS } from "@/lib/labels";
+import { versionTitle } from "@/lib/page-titles";
 import { orNotFound } from "@/lib/pages";
-import { versionHistory, type HistoryRow } from "@/services/queries";
+import { HISTORY_PAGE_SIZE, countHistory, versionHistory, type HistoryRow } from "@/services/queries";
 import { getVersion } from "@/services/registry";
 
-export const metadata: Metadata = { title: "History" };
+export async function generateMetadata({ params }: PageProps<"/versions/[id]/history">): Promise<Metadata> {
+  await requireActor();
+  return { title: await versionTitle((await params).id, (name) => `History of ${name}`) };
+}
 
 function FoundVulnerabilities({ serious }: CheckSnapshot) {
   return (
@@ -67,6 +72,15 @@ function AddedFindings({ added }: AddedSnapshot) {
   );
 }
 
+function UploadedFile({ componentFile: file }: FileSnapshot) {
+  if (file === null) return null;
+  return (
+    <p className="text-sm wrap-anywhere">
+      Uploaded file: {file.name}, {formatDateTime(new Date(file.uploadedAt))}
+    </p>
+  );
+}
+
 function CardAtThisPoint({ snapshot }: { snapshot: CardSnapshot }) {
   return (
     <details>
@@ -97,6 +111,7 @@ function Snapshot({ snapshot }: { snapshot: EntrySnapshot }) {
   if ("serious" in snapshot) return <FoundVulnerabilities serious={snapshot.serious} />;
   if ("events" in snapshot) return <Answers events={snapshot.events} />;
   if ("added" in snapshot) return <AddedFindings added={snapshot.added} />;
+  if ("componentFile" in snapshot) return <UploadedFile componentFile={snapshot.componentFile} />;
   // Changes to accounts are not about versions, so only cards are left.
   return <CardAtThisPoint snapshot={snapshot as CardSnapshot} />;
 }
@@ -108,17 +123,19 @@ function Entry({ entry }: { entry: HistoryRow }) {
         <span className="font-semibold">{HISTORY_LABELS[entry.action]}</span> by {entry.actorName ?? "Command line"}
       </p>
       <p className="text-sm text-muted-foreground">{formatDateTime(entry.at)}</p>
-      {entry.reason && <p className="whitespace-pre-wrap">Reason: {entry.reason}</p>}
-      {entry.conditions && <p className="whitespace-pre-wrap">Conditions: {entry.conditions}</p>}
+      {entry.reason && <p className="wrap-anywhere whitespace-pre-wrap">Reason: {entry.reason}</p>}
+      {entry.conditions && <p className="wrap-anywhere whitespace-pre-wrap">Conditions: {entry.conditions}</p>}
       {entry.snapshot && <Snapshot snapshot={entry.snapshot} />}
     </li>
   );
 }
 
-export default async function HistoryPage({ params }: PageProps<"/versions/[id]/history">) {
+export default async function HistoryPage({ params, searchParams }: PageProps<"/versions/[id]/history">) {
   await requireActor();
   const { id } = await params;
-  const [version, entries] = await orNotFound(Promise.all([getVersion(getDb(), id), versionHistory(getDb(), id)]));
+  const [version, total] = await orNotFound(Promise.all([getVersion(getDb(), id), countHistory(getDb(), id)]));
+  const page = pageOf((await searchParams).page, total, HISTORY_PAGE_SIZE);
+  const entries = await versionHistory(getDb(), id, page);
   return (
     <div className="flex max-w-3xl flex-col gap-6">
       <h1 className="text-2xl font-semibold">
@@ -132,6 +149,13 @@ export default async function HistoryPage({ params }: PageProps<"/versions/[id]/
           <Entry key={entry.id} entry={entry} />
         ))}
       </ol>
+      <Pagination
+        summary={`${total} ${total === 1 ? "entry" : "entries"}`}
+        total={total}
+        pageSize={HISTORY_PAGE_SIZE}
+        page={page}
+        hrefOf={(next) => `/versions/${id}/history?page=${next}`}
+      />
     </div>
   );
 }

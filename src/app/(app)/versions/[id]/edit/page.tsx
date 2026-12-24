@@ -4,10 +4,14 @@ import { CardForm } from "@/components/card-form";
 import { getDb } from "@/db/client";
 import { canManage } from "@/domain/lifecycle";
 import { requireActor } from "@/lib/actor";
+import { versionTitle } from "@/lib/page-titles";
 import { orNotFound } from "@/lib/pages";
 import { getVersion } from "@/services/registry";
 
-export const metadata: Metadata = { title: "Edit card" };
+export async function generateMetadata({ params }: PageProps<"/versions/[id]/edit">): Promise<Metadata> {
+  await requireActor();
+  return { title: await versionTitle((await params).id, (name) => `Edit ${name}`) };
+}
 
 export default async function EditCardPage({ params }: PageProps<"/versions/[id]/edit">) {
   const actor = await requireActor();

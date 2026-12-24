@@ -1,13 +1,17 @@
 "use client";
 
-import { unstable_rethrow } from "next/navigation";
+import { unstable_isUnrecognizedActionError as isFromOlderApp, unstable_rethrow } from "next/navigation";
 import { useId, useState, useTransition, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { COPY_AND_RELOAD } from "@/domain/errors";
 import type { ActionResult } from "@/lib/action-result";
 
 type Failure = Extract<ActionResult, { ok: false }>;
+
+const UNREACHABLE = "The server could not be reached. Please try again.";
+const UPDATED = `The app was updated after you opened this page, so nothing was saved. ${COPY_AND_RELOAD}`;
 
 /** Runs a server action and keeps its error, while what the user typed stays in the form. */
 export function useAction() {
@@ -22,7 +26,7 @@ export function useAction() {
         if (result.ok) onSuccess?.(result.data);
       } catch (error) {
         unstable_rethrow(error);
-        setFailure({ ok: false, message: "The server could not be reached. Please try again." });
+        setFailure({ ok: false, message: isFromOlderApp(error) ? UPDATED : UNREACHABLE });
       }
     });
   }

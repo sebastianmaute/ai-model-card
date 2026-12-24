@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { EmptyState } from "@/components/empty-state";
 import { Pagination } from "@/components/pagination";
 import { RegistryFilters } from "@/components/registry-filters";
@@ -16,6 +17,9 @@ export default async function RegistryPage({ searchParams }: PageProps<"/">) {
   const actor = await requireActor();
   const filter = parseRegistryParams(await searchParams);
   const { rows, total } = await search(getDb(), filter, todayUtc(), summaryOptions());
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // For example in an old bookmark. "No models match" would be wrong here.
+  if (filter.page > lastPage) redirect(registryHref({ ...filter, page: lastPage }));
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
