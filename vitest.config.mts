@@ -1,9 +1,14 @@
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+
+if (existsSync(".env")) process.loadEnvFile(".env");
 
 export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   test: {
+    // Matches TEST_DATABASE_COUNT in tests/integration/databases.ts: one database per worker.
+    maxWorkers: 4,
     coverage: {
       provider: "v8",
       include: ["src/domain/**", "src/services/**", "src/exports/**"],
@@ -16,6 +21,16 @@ export default defineConfig({
           name: "unit",
           include: ["tests/unit/**/*.test.{ts,tsx}"],
           setupFiles: ["./vitest.setup.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "integration",
+          include: ["tests/integration/**/*.test.ts"],
+          globalSetup: ["./tests/integration/global-setup.ts"],
+          setupFiles: ["./vitest.setup.ts", "./tests/integration/setup.ts"],
+          testTimeout: 20_000,
         },
       },
     ],

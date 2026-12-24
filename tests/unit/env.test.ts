@@ -1,0 +1,45 @@
+import { expect, test } from "vitest";
+import { parseEnv } from "@/lib/env";
+
+const valid = {
+  DATABASE_URL: "postgresql://modelcard_app:pw@localhost:5432/modelcard",
+  BETTER_AUTH_SECRET: "s".repeat(32),
+  BETTER_AUTH_URL: "http://localhost:3000",
+};
+
+const messageFor = (source: Record<string, string | undefined>): string => {
+  try {
+    parseEnv(source);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  throw new Error("expected parseEnv to refuse this environment");
+};
+
+test("a complete environment is accepted", () =>
+  expect(parseEnv(valid)).toEqual({ ...valid, TRUSTED_PROXIES: [] }));
+
+test("environment rejects a short secret without showing it", () => {
+  const message = messageFor({ ...valid, BETTER_AUTH_SECRET: "tooshort-abc" });
+  expect(message).toContain("BETTER_AUTH_SECRET");
+  expect(message).not.toContain("tooshort-abc");
+});
+
+test("a missing setting is named", () =>
+  expect(messageFor({ ...valid, DATABASE_URL: undefined })).toContain("DATABASE_URL"));
+
+test("a malformed database address is not shown", () => {
+  const message = messageFor({ ...valid, DATABASE_URL: "modelcard_app:hunter2@localhost" });
+  expect(message).toContain("DATABASE_URL");
+  expect(message).not.toContain("hunter2");
+});
+
+test("trusted proxies are a list of addresses and ranges", () =>
+  expect(parseEnv({ ...valid, TRUSTED_PROXIES: "10.0.0.5, 10.1.0.0/16,::1" }).TRUSTED_PROXIES).toEqual([
+    "10.0.0.5",
+    "10.1.0.0/16",
+    "::1",
+  ]));
+
+test.each(["proxy.internal", "10.0.0.0/33", "10.0.0.0/x"])("trusted proxy %s is refused", (value) =>
+  expect(messageFor({ ...valid, TRUSTED_PROXIES: value })).toContain("TRUSTED_PROXIES"));

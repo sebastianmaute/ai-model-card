@@ -1,0 +1,114 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import type { Card } from "@/domain/card";
+import { ORIGINS, RISKS, STORED_STATUSES, type Action, type Risk, type Role } from "@/domain/lifecycle";
+import { users } from "./auth-schema";
+import { oneOf, time } from "./columns";
+
+/** What a card said when it was submitted or decided on. */
+export type CardSnapshot = Card & Readonly<{ risk: Risk }>;
+/** What an account looked like after a change. Never contains a password. */
+export type AccountSnapshot = Readonly<{ role: Role; isActive: boolean }>;
+
+export type HistoryAction =
+  | Action
+  | "create"
+  | "edit"
+  | "create_user"
+  | "update_user"
+  | "reset_password"
+  | "change_password";
+
+export const models = pgTable(
+  "models",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id),
+    origin: text("origin", { enum: ORIGINS }).notNull(),
+    provider: text("provider"),
+  },
+  (t) => [
+    uniqueIndex("models_name_unique").on(sql`lower(${t.name})`),
+    index("models_owner").on(t.ownerId),
+    check("models_origin_known", oneOf(t.origin, ORIGINS)),
+  ],
+);
+
+export const modelVersions = pgTable(
+  "model_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    modelId: uuid("model_id")
+      .notNull()
+      .references(() => models.id),
+    label: text("label").notNull(),
+    risk: text("risk", { enum: RISKS }).notNull(),
+    status: text("status", { enum: STORED_STATUSES }).notNull(),
+    purpose: text("purpose").notNull().default(""),
+    outOfScope: text("out_of_scope").notNull().default(""),
+    trainingData: text("training_data").notNull().default(""),
+    evaluation: text("evaluation").notNull().default(""),
+    limitations: text("limitations").notNull().default(""),
+    risks: text("risks").notNull().default(""),
+    contacts: text("contacts").notNull().default(""),
+    /** Counts up with every edit, so that outdated pages can be refused. */
+    revision: integer("revision").notNull().default(1),
+    submitterId: uuid("submitter_id").references(() => users.id),
+    approverId: uuid("approver_id").references(() => users.id),
+    approvedAt: time("approved_at"),
+    expiresOn: date("expires_on", { mode: "string" }),
+    conditions: text("conditions"),
+    createdAt: time("created_at").notNull(),
+  },
+  (t) => [
+    unique("model_versions_label_unique").on(t.modelId, t.label),
+    index("model_versions_status").on(t.status),
+    check("model_versions_risk_known", oneOf(t.risk, RISKS)),
+    check("model_versions_status_known", oneOf(t.status, STORED_STATUSES)),
+    check(
+      "model_versions_approval_complete",
+      sql`${t.status} <> 'approved' OR (${t.expiresOn} IS NOT NULL AND ${t.approverId} IS NOT NULL AND ${t.approvedAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/** Entries can only be added: see the triggers and rights in the migrations. */
+export const historyEntries = pgTable(
+  "history_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Defines the order, because two entries can have the same time. */
+    seq: bigint("seq", { mode: "number" }).notNull().generatedAlwaysAsIdentity(),
+    modelId: uuid("model_id").references(() => models.id),
+    versionId: uuid("version_id").references(() => modelVersions.id),
+    subjectUserId: uuid("subject_user_id").references(() => users.id),
+    /** Empty only for changes made on the command line. */
+    actorId: uuid("actor_id").references(() => users.id),
+    action: text("action").$type<HistoryAction>().notNull(),
+    at: time("at").notNull(),
+    reason: text("reason"),
+    conditions: text("conditions"),
+    snapshot: jsonb("snapshot").$type<CardSnapshot | AccountSnapshot>(),
+  },
+  (t) => [
+    uniqueIndex("history_entries_seq").on(t.seq),
+    index("history_entries_version").on(t.versionId),
+    index("history_entries_subject_user").on(t.subjectUserId),
+    check("history_entries_has_subject", sql`${t.modelId} IS NOT NULL OR ${t.subjectUserId} IS NOT NULL`),
+  ],
+);

@@ -1,0 +1,40 @@
+import { isIP } from "node:net";
+import { z } from "zod";
+
+function isAddressOrRange(value: string): boolean {
+  const [address, prefix, ...rest] = value.split("/");
+  const family = isIP(address);
+  if (family === 0 || rest.length > 0) return false;
+  return prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128));
+}
+
+const schema = z.object({
+  DATABASE_URL: z
+    .string()
+    .refine((value) => /^postgres(ql)?:\/\//.test(value), "must start with postgresql://"),
+  BETTER_AUTH_SECRET: z.string().min(32, "must have at least 32 characters"),
+  BETTER_AUTH_URL: z.url("must be a full address such as http://localhost:3000"),
+  TRUSTED_PROXIES: z
+    .string()
+    .default("")
+    .transform((value) => value.split(",").map((part) => part.trim()).filter(Boolean))
+    .refine((list) => list.every(isAddressOrRange), "must be addresses or ranges separated by commas"),
+});
+
+export type Env = Readonly<z.infer<typeof schema>>;
+
+/** Names the settings that are wrong, but never shows their values. */
+export function parseEnv(source: Readonly<Record<string, string | undefined>>): Env {
+  const result = schema.safeParse(source);
+  if (result.success) return result.data;
+  const problems = result.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+  throw new Error(`Invalid environment settings. ${problems.join("; ")}`);
+}
+
+let cached: Env | undefined;
+
+/** Read when first used, so that building the app needs no settings. */
+export function env(): Env {
+  cached ??= parseEnv(process.env);
+  return cached;
+}
