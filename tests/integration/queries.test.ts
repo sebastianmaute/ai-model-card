@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
-import { historyEntries, modelVersions, models } from "@/db/schema";
+import { modelVersions, models } from "@/db/schema";
 import { NotFound, PermissionDenied } from "@/domain/errors";
 import type { Actor, Status } from "@/domain/lifecycle";
+import { record } from "@/services/history";
 import {
   accountHistory,
   defaultFilter,
@@ -186,12 +187,11 @@ test("history order is stable", async () => {
   const owner = await makeUser("model_owner");
   const versionId = await makeDraft(owner);
   const { model } = await getVersion(db, versionId);
-  const at = new Date("2099-01-01T00:00:00Z");
   const reasons = Array.from({ length: 20 }, (_, index) => String(index));
   for (const reason of reasons)
-    await db
-      .insert(historyEntries)
-      .values({ versionId, modelId: model.id, actorId: owner.id, action: "edit", at, reason });
+    await db.transaction((tx) =>
+      record(tx, { versionId, modelId: model.id, actorId: owner.id, action: "edit", reason }),
+    );
   const entries = (await versionHistory(db, versionId)).slice(0, 20);
   expect(entries.map((entry) => entry.reason)).toEqual(reasons.toReversed());
 });

@@ -25,9 +25,9 @@ export function violatedUniqueRule(error: unknown): string | undefined {
   return code === UNIQUE_VIOLATION ? constraint : undefined;
 }
 
-/** Text without the null character, which PostgreSQL cannot store. */
+/** Text without null characters and half emoji, which PostgreSQL cannot store as they are. */
 export const text = (maxLength: number) =>
   z
     .string()
-    .overwrite((value) => value.replaceAll("\u0000", ""))
+    .overwrite((value) => value.replaceAll("\u0000", "").toWellFormed())
     .max(maxLength, `Use at most ${maxLength} characters.`);

@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { users } from "@/db/auth-schema";
 import { historyEntries, modelVersions, models } from "@/db/schema";
+import { record } from "@/services/history";
 import { databaseError, db, failureCode, makeUser, ownerDb } from "./helpers";
 
 const CHECK_VIOLATION = "23514";
@@ -17,7 +18,7 @@ const HISTORY_CHANGES = [
 
 async function addHistoryEntry(): Promise<void> {
   const user = await makeUser("viewer");
-  await db.insert(historyEntries).values({ subjectUserId: user.id, action: "create", at: new Date() });
+  await db.transaction((tx) => record(tx, { subjectUserId: user.id, action: "create_user" }));
 }
 
 async function addModel(name = "Model"): Promise<{ modelId: string; ownerId: string }> {
@@ -80,7 +81,7 @@ test("approved needs its details", async () => {
 });
 
 test("history needs a subject", async () => {
-  const attempt = db.insert(historyEntries).values({ action: "create", at: new Date() });
+  const attempt = db.insert(historyEntries).values({ action: "create", at: new Date(), seq: 1, prevHash: "", hash: "" });
   expect(await failureCode(attempt)).toBe(CHECK_VIOLATION);
 });
 

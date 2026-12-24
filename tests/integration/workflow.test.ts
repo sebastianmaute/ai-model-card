@@ -44,7 +44,13 @@ test("submit records submitter and snapshot", async () => {
   expect(await getVersion(db, versionId)).toMatchObject({ status: "in_review", submitterId: owner.id });
   const entry = (await historyOf(versionId)).at(-1);
   expect(entry).toMatchObject({ action: "submit", actorId: owner.id });
-  expect(entry?.snapshot).toEqual({ ...FULL_CARD, ...emptyDetails, risk: "low" });
+  expect(entry?.snapshot).toEqual({
+    ...FULL_CARD,
+    ...emptyDetails,
+    risk: "low",
+    label: "1.0",
+    model: { name: expect.any(String), origin: "in_house", provider: null, ownerId: owner.id },
+  });
 });
 
 test("approve records the decision", async () => {
@@ -63,7 +69,7 @@ test("approve records the decision", async () => {
     action: "approve",
     actorId: approver.id,
     conditions: "internal data only",
-    snapshot: { ...FULL_CARD, risk: "low" },
+    snapshot: { ...FULL_CARD, risk: "low", approval: { expiresOn: "2027-12-31", approvedAt: expect.any(String) } },
   });
 });
 

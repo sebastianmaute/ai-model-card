@@ -2,11 +2,12 @@ import Link from "next/link";
 import { SignOutButton } from "@/components/sign-out-button";
 import type { Role } from "@/domain/lifecycle";
 
-type NavLink = Readonly<{ href: "/" | "/review" | "/users" | "/account"; label: string; roles?: readonly Role[] }>;
+type NavLink = Readonly<{ href: "/" | "/review" | "/users" | "/integrity" | "/account"; label: string; roles?: readonly Role[] }>;
 
 const LINKS: readonly NavLink[] = [
   { href: "/", label: "Registry" },
   { href: "/review", label: "Review queue", roles: ["approver", "admin"] },
+  { href: "/integrity", label: "Integrity", roles: ["approver", "admin"] },
   { href: "/users", label: "Users", roles: ["admin"] },
   { href: "/account", label: "Account" },
 ];

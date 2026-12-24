@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { users } from "@/db/auth-schema";
@@ -235,35 +235,50 @@ export async function saveCard(
   });
 }
 
-export async function getVersion(db: DbOrTx, versionId: string): Promise<VersionDetail> {
-  const owners = alias(users, "owners");
-  const approvers = alias(users, "approvers");
-  const [row] = await db
+const owners = alias(users, "owners");
+const approvers = alias(users, "approvers");
+
+const selectVersions = (db: DbOrTx) =>
+  db
     .select({ version: modelVersions, model: models, ownerName: owners.name, approverName: approvers.name })
     .from(modelVersions)
     .innerJoin(models, eq(models.id, modelVersions.modelId))
     .innerJoin(owners, eq(owners.id, models.ownerId))
-    .leftJoin(approvers, eq(approvers.id, modelVersions.approverId))
-    .where(eq(modelVersions.id, parseId(versionId)));
+    .leftJoin(approvers, eq(approvers.id, modelVersions.approverId));
+
+type VersionRow = Awaited<ReturnType<typeof selectVersions>>[number];
+
+const toDetail = ({ version, model, ownerName, approverName }: VersionRow): VersionDetail => ({
+  id: version.id,
+  label: version.label,
+  risk: version.risk,
+  status: version.status,
+  revision: version.revision,
+  card: cardOf(version),
+  details: detailsOf(version),
+  submitterId: version.submitterId,
+  approverId: version.approverId,
+  approverName,
+  approvedAt: version.approvedAt,
+  expiresOn: version.expiresOn,
+  conditions: version.conditions,
+  createdAt: version.createdAt,
+  model: { ...model, ownerName },
+});
+
+export async function getVersion(db: DbOrTx, versionId: string): Promise<VersionDetail> {
+  const [row] = await selectVersions(db).where(eq(modelVersions.id, parseId(versionId)));
   if (!row) throw new NotFound();
-  const { version, model } = row;
-  return {
-    id: version.id,
-    label: version.label,
-    risk: version.risk,
-    status: version.status,
-    revision: version.revision,
-    card: cardOf(version),
-    details: detailsOf(version),
-    submitterId: version.submitterId,
-    approverId: version.approverId,
-    approverName: row.approverName,
-    approvedAt: version.approvedAt,
-    expiresOn: version.expiresOn,
-    conditions: version.conditions,
-    createdAt: version.createdAt,
-    model: { ...model, ownerName: row.ownerName },
-  };
+  return toDetail(row);
+}
+
+/** All versions in parts, ordered by id. Continue after the last id of the part before. */
+export async function listVersions(db: DbOrTx, afterId: string | null, limit: number): Promise<VersionDetail[]> {
+  const rows = await selectVersions(db)
+    .where(afterId ? gt(modelVersions.id, afterId) : undefined)
+    .orderBy(asc(modelVersions.id))
+    .limit(limit);
+  return rows.map(toDetail);
 }
 
 /** What the approval rules need to know. Editors are everyone who ever created or edited this version. */

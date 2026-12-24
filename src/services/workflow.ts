@@ -1,13 +1,14 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
-import { modelVersions, type CardSnapshot } from "@/db/schema";
+import { modelVersions } from "@/db/schema";
 import { SECTIONS, missingSections } from "@/domain/card";
 import { StaleEdit, ValidationFailed } from "@/domain/errors";
 import { check, type Action, type Actor } from "@/domain/lifecycle";
 import { record, type NewHistoryEntry } from "./history";
 import { parseId, parseInput, text } from "./input";
 import { factsOf, getVersion, type VersionDetail } from "./registry";
+import { snapshotOf } from "./snapshot";
 
 const MAX_NOTE_LENGTH = 5_000;
 
@@ -31,8 +32,6 @@ type Outcome = Readonly<{
   changes?: Partial<Omit<typeof modelVersions.$inferInsert, "status">>;
   entry?: Pick<NewHistoryEntry, "reason" | "conditions" | "snapshot">;
 }>;
-
-const snapshotOf = (version: VersionDetail): CardSnapshot => ({ ...version.card, ...version.details, risk: version.risk });
 
 /**
  * Runs one action. The version stays locked until everything is saved, so of two
@@ -97,9 +96,11 @@ export async function approve(
 ): Promise<void> {
   await transition(db, actor, versionId, "approve", input.expectedRevision, (version) => {
     const { expiresOn, conditions } = parseInput(approvalInput, input);
+    const approvedAt = new Date();
+    const approval = { expiresOn, approvedAt: approvedAt.toISOString() };
     return {
-      changes: { approverId: actor.id, approvedAt: new Date(), expiresOn, conditions },
-      entry: { conditions, snapshot: snapshotOf(version) },
+      changes: { approverId: actor.id, approvedAt, expiresOn, conditions },
+      entry: { conditions, snapshot: { ...snapshotOf(version), approval } },
     };
   });
 }

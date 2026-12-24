@@ -14,12 +14,20 @@ import {
 } from "drizzle-orm/pg-core";
 import type { Card } from "@/domain/card";
 import type { Details } from "@/domain/details";
-import { ORIGINS, RISKS, STORED_STATUSES, type Action, type Risk, type Role } from "@/domain/lifecycle";
+import { ORIGINS, RISKS, STORED_STATUSES, type Action, type Origin, type Risk, type Role } from "@/domain/lifecycle";
 import { users } from "./auth-schema";
 import { oneOf, time } from "./columns";
 
-/** What a card said when it was submitted or decided on. */
-export type CardSnapshot = Card & Details & Readonly<{ risk: Risk }>;
+/** What a version said when it was submitted or decided on. */
+export type CardSnapshot = Card &
+  Details &
+  Readonly<{
+    risk: Risk;
+    label: string;
+    model: Readonly<{ name: string; origin: Origin; provider: string | null; ownerId: string }>;
+    /** Only in approvals. */
+    approval?: Readonly<{ expiresOn: string; approvedAt: string }>;
+  }>;
 /** What an account looked like after a change. Never contains a password. */
 export type AccountSnapshot = Readonly<{ role: Role; isActive: boolean }>;
 
@@ -100,8 +108,8 @@ export const historyEntries = pgTable(
   "history_entries",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    /** Defines the order, because two entries can have the same time. */
-    seq: bigint("seq", { mode: "number" }).notNull().generatedAlwaysAsIdentity(),
+    /** Counts up without gaps, so that a removed entry is noticed. */
+    seq: bigint("seq", { mode: "number" }).notNull(),
     modelId: uuid("model_id").references(() => models.id),
     versionId: uuid("version_id").references(() => modelVersions.id),
     subjectUserId: uuid("subject_user_id").references(() => users.id),
@@ -112,9 +120,13 @@ export const historyEntries = pgTable(
     reason: text("reason"),
     conditions: text("conditions"),
     snapshot: jsonb("snapshot").$type<CardSnapshot | AccountSnapshot>(),
+    /** The hash of the entry before. Unique, so that the chain cannot fork. */
+    prevHash: text("prev_hash").notNull(),
+    hash: text("hash").notNull(),
   },
   (t) => [
     uniqueIndex("history_entries_seq").on(t.seq),
+    uniqueIndex("history_entries_prev_hash").on(t.prevHash),
     index("history_entries_version").on(t.versionId),
     index("history_entries_subject_user").on(t.subjectUserId),
     check("history_entries_has_subject", sql`${t.modelId} IS NOT NULL OR ${t.subjectUserId} IS NOT NULL`),

@@ -30,6 +30,20 @@ async function withClient<T>(url: string, run: (client: Client) => Promise<T>): 
   }
 }
 
+/** Empties every table. Only the owner account can do this, with the history triggers off. */
+export const EMPTY_ALL_TABLES = `
+  DO $$
+  DECLARE
+    all_tables text[] := ARRAY(SELECT quote_ident(tablename) FROM pg_tables WHERE schemaname = 'public');
+    one_table text;
+  BEGIN
+    IF cardinality(all_tables) = 0 THEN RETURN; END IF;
+    FOREACH one_table IN ARRAY all_tables LOOP EXECUTE format('ALTER TABLE %s DISABLE TRIGGER USER', one_table); END LOOP;
+    EXECUTE 'TRUNCATE ' || array_to_string(all_tables, ', ');
+    FOREACH one_table IN ARRAY all_tables LOOP EXECUTE format('ALTER TABLE %s ENABLE TRIGGER USER', one_table); END LOOP;
+  END $$;
+`;
+
 /** Creates the database if it does not exist yet, and applies all migrations. */
 export async function prepareDatabase(database: string): Promise<void> {
   const ownerUrl = requireSetting("DATABASE_OWNER_URL");
@@ -42,16 +56,9 @@ export async function prepareDatabase(database: string): Promise<void> {
       );
     }
   });
-  await withClient(withDatabase(ownerUrl, database), (client) =>
-    migrate(drizzle(client), { migrationsFolder: "./drizzle" }),
-  );
+  await withClient(withDatabase(ownerUrl, database), async (client) => {
+    // Left-over test data must not get in the way of new rules.
+    await client.query(EMPTY_ALL_TABLES);
+    await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
+  });
 }
-
-/** Empties every table. Only the owner account can do this, with the history triggers off. */
-export const EMPTY_ALL_TABLES = `
-  BEGIN;
-  ALTER TABLE history_entries DISABLE TRIGGER USER;
-  TRUNCATE history_entries, model_versions, models, sessions, accounts, verifications, rate_limits, users;
-  ALTER TABLE history_entries ENABLE TRIGGER USER;
-  COMMIT;
-`;
