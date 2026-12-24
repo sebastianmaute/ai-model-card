@@ -10,6 +10,7 @@ import { getDb } from "@/db/client";
 import { SECTIONS } from "@/domain/card";
 import type { Details } from "@/domain/details";
 import { ACTIONS, can, canManage, effectiveStatus, type Status } from "@/domain/lifecycle";
+import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
 import { EXPORT_FORMATS } from "@/exports/formats";
 import { requireActor } from "@/lib/actor";
 import { evidenceKey } from "@/lib/evidence-key";
@@ -17,6 +18,7 @@ import { formatDate, formatDateTime, todayUtc } from "@/lib/dates";
 import { detailRows } from "@/lib/detail-rows";
 import { ORIGIN_LABELS, RISK_LABELS } from "@/lib/labels";
 import { orNotFound } from "@/lib/pages";
+import { listFindings } from "@/services/finding-queries";
 import { factsOf, getVersion, type VersionDetail } from "@/services/registry";
 
 export const metadata: Metadata = { title: "Model card" };
@@ -119,7 +121,9 @@ function Exports({ versionId, hasEvidence }: { versionId: string; hasEvidence: b
 export default async function VersionPage({ params }: PageProps<"/versions/[id]">) {
   const actor = await requireActor();
   const { id } = await params;
-  const [version, facts] = await orNotFound(Promise.all([getVersion(getDb(), id), factsOf(getDb(), id)]));
+  const [version, facts, findings] = await orNotFound(
+    Promise.all([getVersion(getDb(), id), factsOf(getDb(), id), listFindings(getDb(), id)]),
+  );
   const status = effectiveStatus(version.status, version.expiresOn, todayUtc());
   const isEditable = version.status === "draft" && canManage(actor, version.model.ownerId);
   const isOwnWork = version.status === "in_review" && actor.role === "approver" && !can("approve", actor, facts);
@@ -155,6 +159,7 @@ export default async function VersionPage({ params }: PageProps<"/versions/[id]"
       <WorkflowButtons
         versionId={id}
         revision={version.revision}
+        seenFindings={findingsMark(findings)}
         actions={ACTIONS.filter((action) => can(action, actor, facts))}
       />
       {SECTIONS.map(({ key, title }) => (

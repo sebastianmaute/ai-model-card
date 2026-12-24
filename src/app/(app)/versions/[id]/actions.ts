@@ -22,6 +22,7 @@ const transition = z.discriminatedUnion("action", [
     expectedRevision,
     expiresOn: z.string(),
     conditions: z.string().nullable(),
+    seenFindings: z.string(),
   }),
   z.object({ action: z.literal("reject"), expectedRevision, reason: z.string() }),
   z.object({ action: z.literal("retire"), reason: z.string() }),

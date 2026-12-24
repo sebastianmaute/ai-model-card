@@ -77,15 +77,23 @@ export function isGettingWorse(before: FindingFacts, after: FindingFacts): boole
   );
 }
 
-/** What the events of a finding add up to. */
-export function stateOf(facts: FindingFacts, events: readonly FindingEvent[]): FindingState {
-  const { answersCountFrom, severity, isExploited } = facts;
+/** The answer that counts now, and what an approver decided about it. */
+export function latestAnswerOf(
+  { answersCountFrom }: Pick<FindingFacts, "answersCountFrom">,
+  events: readonly FindingEvent[],
+): Readonly<{ answer: FindingEvent | null; decision: FindingEvent | null }> {
   const counting = events
     .filter(({ at }) => answersCountFrom === null || at > answersCountFrom)
     .toSorted((a, b) => (a.at === b.at ? 0 : a.at < b.at ? -1 : 1));
   const answered = counting.findLastIndex(({ kind }) => kind === "answer");
-  const latest = answered < 0 ? null : counting[answered];
-  const decision = latest ? counting.slice(answered + 1).at(-1) : undefined;
+  if (answered < 0) return { answer: null, decision: null };
+  return { answer: counting[answered], decision: counting.slice(answered + 1).at(-1) ?? null };
+}
+
+/** What the events of a finding add up to. */
+export function stateOf(facts: FindingFacts, events: readonly FindingEvent[]): FindingState {
+  const { severity, isExploited } = facts;
+  const { answer: latest, decision } = latestAnswerOf(facts, events);
   const status = statusOf(facts, latest?.answer ?? null, decision?.kind);
   const basis = decision ?? latest;
   const gotWorse = basis !== null && (RANKS[severity] > RANKS[basis.severity] || (isExploited && !basis.isExploited));

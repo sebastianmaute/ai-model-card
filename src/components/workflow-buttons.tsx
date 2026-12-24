@@ -12,6 +12,8 @@ type WorkflowButtonsProps = Readonly<{
   versionId: string;
   /** The revision this page shows. A decision on an older one is refused. */
   revision: number;
+  /** Identifies the open findings this page shows. An approval is refused if there are other ones now. */
+  seenFindings: string;
   /** The actions this person may take now. The server checks them again. */
   actions: readonly Action[];
 }>;
@@ -24,7 +26,7 @@ function ReasonField({ error, hint }: { error?: string; hint: string }) {
   );
 }
 
-export function WorkflowButtons({ versionId, revision, actions }: WorkflowButtonsProps) {
+export function WorkflowButtons({ versionId, revision, seenFindings, actions }: WorkflowButtonsProps) {
   const { run, isPending, failure } = useAction();
   const send = (input: TransitionInput) => transitionAction(versionId, input);
   const isAllowed = (action: Action) => actions.includes(action);
@@ -61,6 +63,7 @@ export function WorkflowButtons({ versionId, revision, actions }: WorkflowButton
                 expectedRevision: revision,
                 expiresOn: String(form.get("expiresOn")),
                 conditions: String(form.get("conditions")),
+                seenFindings,
               })
             }
           >

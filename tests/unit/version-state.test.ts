@@ -35,6 +35,13 @@ test("checks for vulnerabilities change nothing and need no person", () => {
   expect(violationsAfter(CREATE, found, SUBMIT, found, APPROVE, found)).toEqual([]);
 });
 
+const ANSWERED: Step = ["answer_findings", "owner", { events: [] }];
+
+test("answers and their confirmation follow the rules", () => {
+  const confirm: Step = ["confirm_answers", "approver", { events: [] }];
+  expect(violationsAfter(CREATE, ANSWERED, confirm, SUBMIT, ANSWERED, ["refuse_answers", "approver"], APPROVE, ANSWERED, confirm)).toEqual([]);
+});
+
 test("the normal way breaks no rule", () => {
   expect(violationsAfter(CREATE, ["edit", "editor"], SUBMIT, ["export_evidence", "x"], APPROVE, ["retire", "owner"])).toEqual([]);
   expect(violationsAfter(CREATE, SUBMIT, ["withdraw", "owner"], ["edit", "owner"], SUBMIT, ["reject", "approver"], ["reopen", "owner"], SUBMIT, APPROVE)).toEqual([]);
@@ -52,6 +59,11 @@ test.each<[string, string, Step[]]>([
   ["edit after submitting", "not possible", [CREATE, SUBMIT, ["edit", "owner"]]],
   ["check of a rejected version", "not possible", [CREATE, SUBMIT, ["reject", "approver"], ["check_vulnerabilities", null]]],
   ["check of a retired version", "not possible", [CREATE, SUBMIT, APPROVE, ["retire", "owner"], ["check_vulnerabilities", null]]],
+  ["approval after answering", "worked on this version", [CREATE, ["answer_findings", "x"], SUBMIT, ["approve", "x", APPROVED]]],
+  ["confirmation of own answers", "worked on this version", [CREATE, ["answer_findings", "x"], ["confirm_answers", "x"]]],
+  ["refusal by the owner", "worked on this version", [CREATE, SUBMIT, ["refuse_answers", "owner"]]],
+  ["confirmation by nobody", "without a person", [CREATE, ANSWERED, ["confirm_answers", null]]],
+  ["answer in a retired version", "not possible", [CREATE, SUBMIT, APPROVE, ["retire", "owner"], ANSWERED]],
   ["second creation", "not possible", [CREATE, CREATE]],
   ["no creation", "does not start with its creation", [SUBMIT, APPROVE]],
 ])("broken rule is named: %s", (_name, text, steps) => expect(violationsAfter(...steps).join()).toContain(text));

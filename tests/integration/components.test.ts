@@ -4,6 +4,7 @@ import { modelVersions, versionComponents } from "@/db/schema";
 import { InvalidTransition, NotFound, PermissionDenied, StaleEdit, ValidationFailed } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
 import { componentKey, componentListHash, type Component } from "@/domain/vulnerabilities/component";
+import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
 import { listComponents } from "@/services/component-rows";
 import { saveComponents } from "@/services/components";
 import { verifyHistory } from "@/services/integrity";
@@ -41,7 +42,7 @@ const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOS
 
 async function approveIt(versionId: string): Promise<void> {
   const { revision } = await getVersion(db, versionId);
-  const input = { expiresOn: inDays(30), conditions: null, today: inDays(0), expectedRevision: revision };
+  const input = { expiresOn: inDays(30), conditions: null, today: inDays(0), expectedRevision: revision, seenFindings: findingsMark([]) };
   await approve(db, await makeUser("approver"), versionId, input);
 }
 

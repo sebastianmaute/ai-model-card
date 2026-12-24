@@ -10,6 +10,7 @@ import { InvalidTransition, NotFound, PermissionDenied, StaleEdit, ValidationFai
 import {
   ORIGINS,
   RISKS,
+  WORK_ACTIONS,
   canManage,
   type Actor,
   type Origin,
@@ -296,13 +297,13 @@ export async function listVersions(db: DbOrTx, afterId: string | null, limit: nu
   return rows.map(toDetail);
 }
 
-/** What the approval rules need to know. Editors are everyone who ever created or edited this version. */
+/** What the approval rules need to know. Editors are everyone who ever worked on this version. */
 export async function factsOf(db: DbOrTx, versionId: string): Promise<VersionFacts> {
   const { id, status, submitterId, model } = await getVersion(db, versionId);
   const editors = await db
     .selectDistinct({ id: historyEntries.actorId })
     .from(historyEntries)
-    .where(and(eq(historyEntries.versionId, id), inArray(historyEntries.action, ["create", "edit"])));
+    .where(and(eq(historyEntries.versionId, id), inArray(historyEntries.action, [...WORK_ACTIONS])));
   const editorIds = new Set(editors.flatMap((editor) => editor.id ?? []));
   return { status, ownerId: model.ownerId, submitterId, editorIds };
 }

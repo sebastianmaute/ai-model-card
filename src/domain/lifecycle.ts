@@ -23,6 +23,9 @@ export type VersionFacts = Readonly<{
   editorIds: ReadonlySet<string>;
 }>;
 
+/** Whoever did one of these has worked on the version, and may not decide about it. */
+export const WORK_ACTIONS = ["create", "edit", "submit", "answer_findings"] as const;
+
 type Rule = Readonly<{
   from: StoredStatus;
   to: StoredStatus;

@@ -1,3 +1,4 @@
+import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
 import { beforeEach, expect, test, vi } from "vitest";
 import {
   createModelAction,
@@ -26,7 +27,7 @@ async function signedIn(role: Role): Promise<Actor> {
   return { id, role };
 }
 
-const approval = { action: "approve", expiresOn: "2999-12-31", conditions: "", expectedRevision: 2 };
+const approval = { action: "approve", seenFindings: findingsMark([]), expiresOn: "2999-12-31", conditions: "", expectedRevision: 2 };
 
 async function makeSubmitted(owner: Actor): Promise<string> {
   const versionId = await makeDraft(owner);

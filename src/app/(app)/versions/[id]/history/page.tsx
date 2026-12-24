@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getDb } from "@/db/client";
-import type { CardSnapshot, CheckSnapshot, EntrySnapshot } from "@/db/schema";
+import type { AnswerSnapshot, CardSnapshot, CheckSnapshot, EntrySnapshot } from "@/db/schema";
 import { SECTIONS } from "@/domain/card";
 import { requireActor } from "@/lib/actor";
 import { formatDateTime } from "@/lib/dates";
 import { detailRows } from "@/lib/detail-rows";
-import { HISTORY_LABELS, RISK_LABELS } from "@/lib/labels";
+import { ANSWER_LABELS, HISTORY_LABELS, RISK_LABELS } from "@/lib/labels";
 import { orNotFound } from "@/lib/pages";
 import { versionHistory, type HistoryRow } from "@/services/queries";
 import { getVersion } from "@/services/registry";
@@ -24,6 +24,24 @@ function FoundVulnerabilities({ serious }: CheckSnapshot) {
           <li key={findingId}>
             {vulnerabilityId} in {component}: severity {severity}
             {isExploited && ", exploited"}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function Answers({ events }: AnswerSnapshot) {
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm text-primary">
+        {events.length} {events.length === 1 ? "finding" : "findings"}
+      </summary>
+      <ul className="mt-2 flex flex-col gap-1 rounded-md bg-muted p-3 text-sm wrap-anywhere">
+        {events.map(({ id, about, answer }) => (
+          <li key={id}>
+            {about}
+            {answer && `: ${ANSWER_LABELS[answer]}`}
           </li>
         ))}
       </ul>
@@ -59,6 +77,7 @@ function CardAtThisPoint({ snapshot }: { snapshot: CardSnapshot }) {
 
 function Snapshot({ snapshot }: { snapshot: EntrySnapshot }) {
   if ("serious" in snapshot) return <FoundVulnerabilities serious={snapshot.serious} />;
+  if ("events" in snapshot) return <Answers events={snapshot.events} />;
   // Changes to accounts are not about versions, so only cards are left.
   return <CardAtThisPoint snapshot={snapshot as CardSnapshot} />;
 }

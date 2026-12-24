@@ -23,6 +23,7 @@ import {
   EVENT_KINDS,
   FINDING_STATUSES,
   SEVERITIES,
+  type FindingEvent,
   type Severity,
 } from "@/domain/vulnerabilities/finding";
 import { ORIGINS, RISKS, STORED_STATUSES, type Action, type Origin, type Risk, type Role } from "@/domain/lifecycle";
@@ -39,7 +40,13 @@ export type CardSnapshot = Card &
     /** Only if there is a component list, so that older snapshots stay the same. */
     components?: Readonly<{ hash: string; count: number }>;
     /** Only in approvals. */
-    approval?: Readonly<{ expiresOn: string; approvedAt: string; approverName: string }>;
+    approval?: Readonly<{
+      expiresOn: string;
+      approvedAt: string;
+      approverName: string;
+      /** IDs of serious findings without a valid answer. Only if there is a component list or a finding. */
+      openFindings?: readonly string[];
+    }>;
   }>;
 /** The file that a component list was read from. The file itself is not stored. */
 export type ComponentFile = Readonly<{ name: string; sha256: string; uploadedAt: string }>;
@@ -53,10 +60,12 @@ export type CheckSnapshot = Readonly<{
     isExploited: boolean;
   }>[];
 }>;
+/** Answers to findings, or decisions about them, exactly as they are stored. */
+export type AnswerSnapshot = Readonly<{ events: readonly (FindingEvent & Readonly<{ about: string }>)[] }>;
 /** What an account looked like after a change. Never contains a password. */
 export type AccountSnapshot = Readonly<{ role: Role; isActive: boolean }>;
 
-export type EntrySnapshot = CardSnapshot | CheckSnapshot | AccountSnapshot;
+export type EntrySnapshot = CardSnapshot | CheckSnapshot | AnswerSnapshot | AccountSnapshot;
 
 export type HistoryAction =
   | Action
@@ -64,6 +73,9 @@ export type HistoryAction =
   | "edit"
   | "export_evidence"
   | "check_vulnerabilities"
+  | "answer_findings"
+  | "confirm_answers"
+  | "refuse_answers"
   | "create_user"
   | "update_user"
   | "reset_password"

@@ -6,6 +6,7 @@ import { emptyCard } from "@/domain/card";
 import { emptyDetails } from "@/domain/details";
 import { InvalidTransition, NotFound, PermissionDenied, StaleEdit } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
+import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
 import { createModel, createVersion, getVersion, saveCard } from "@/services/registry";
 import { approve, reject, reopen, retire, submit, withdraw } from "@/services/workflow";
 import { FULL_CARD, db, makeDraft, makeUser, ownerDb, ownerPool, submitDraft } from "./helpers";
@@ -16,6 +17,7 @@ const decision = (expectedRevision = 2) => ({
   conditions: null,
   today: TODAY,
   expectedRevision,
+  seenFindings: findingsMark([]),
 });
 const fieldError = (name: string) => ({ fields: { [name]: expect.any(String) } });
 const statusOf = async (versionId: string) => (await getVersion(db, versionId)).status;
@@ -247,6 +249,6 @@ test("a card that was changed past the app after submitting cannot be approved",
   await submitDraft(owner, versionId);
   await ownerPool.query("UPDATE model_versions SET risks = 'none'");
   const input = { expiresOn: "2999-12-31", conditions: null, today: "2027-01-01", expectedRevision: 2 };
-  await expect(approve(db, await makeUser("approver"), versionId, input)).rejects.toThrow("not the one that was submitted");
+  await expect(approve(db, await makeUser("approver"), versionId, { ...input, seenFindings: findingsMark([]) })).rejects.toThrow("not the one that was submitted");
   expect((await getVersion(db, versionId)).status).toBe("in_review");
 });

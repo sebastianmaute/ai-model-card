@@ -6,8 +6,10 @@ import { historyEntries, modelVersions } from "@/db/schema";
 import { SECTIONS, missingSections } from "@/domain/card";
 import { InvalidTransition, NotFound, StaleEdit, ValidationFailed } from "@/domain/errors";
 import { check, type Action, type Actor } from "@/domain/lifecycle";
+import { findingsMark, openFindings } from "@/domain/vulnerabilities/findings-mark";
 import { cardHash } from "@/domain/version-state";
 import { storedListHash } from "./component-rows";
+import { listFindings } from "./finding-queries";
 import { record, type NewHistoryEntry } from "./history";
 import { parseId, parseInput, text } from "./input";
 import { factsOf, getVersion, type VersionDetail } from "./registry";
@@ -107,6 +109,19 @@ async function requireSubmittedCard(tx: Tx, version: VersionDetail): Promise<voi
   }
 }
 
+/** Which serious findings are open. Refuses if the approver has seen a page with other ones. */
+async function requireSeenFindings(
+  tx: Tx,
+  { id, components }: VersionDetail,
+  seenFindings: string,
+): Promise<{ openFindings?: readonly string[] }> {
+  const list = await listFindings(tx, id);
+  if (findingsMark(list) !== seenFindings) {
+    throw new StaleEdit("The vulnerabilities of this version have changed since you opened it. Reload the page and try again.");
+  }
+  return components || list.length > 0 ? { openFindings: openFindings(list) } : {};
+}
+
 async function nameOf(tx: Tx, userId: string): Promise<string> {
   const [user] = await tx.select({ name: users.name }).from(users).where(eq(users.id, userId));
   if (!user) throw new NotFound();
@@ -117,13 +132,22 @@ export async function approve(
   db: Db,
   actor: Actor,
   versionId: string,
-  input: Readonly<{ expiresOn: string; conditions: string | null; today: string; expectedRevision: number }>,
+  input: Readonly<{
+    expiresOn: string;
+    conditions: string | null;
+    today: string;
+    expectedRevision: number;
+    /** `findingsMark` of the findings that the approver has seen. */
+    seenFindings: string;
+  }>,
 ): Promise<void> {
   await transition(db, actor, versionId, "approve", input.expectedRevision, async (version, tx) => {
     const { expiresOn, conditions } = parseInput(approvalInput, input);
     await requireSubmittedCard(tx, version);
+    const seen = await requireSeenFindings(tx, version, input.seenFindings);
     const approvedAt = new Date();
-    const approval = { expiresOn, approvedAt: approvedAt.toISOString(), approverName: await nameOf(tx, actor.id) };
+    const approverName = await nameOf(tx, actor.id);
+    const approval = { expiresOn, approvedAt: approvedAt.toISOString(), approverName, ...seen };
     return {
       changes: { approverId: actor.id, approvedAt, expiresOn, conditions },
       entry: { conditions, snapshot: { ...snapshotOf(version), approval } },

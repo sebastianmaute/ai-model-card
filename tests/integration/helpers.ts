@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { users } from "@/db/auth-schema";
 import { createDb, getDb } from "@/db/client";
 import type { Actor, Role } from "@/domain/lifecycle";
+import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
 import { createModel, getVersion, saveCard } from "@/services/registry";
 import { approve, submit } from "@/services/workflow";
 import { FULL_CARD } from "../full-card";
@@ -83,6 +84,7 @@ export async function makeApproved(): Promise<{ owner: Actor; approver: Actor; v
     conditions: "internal only",
     today: day(0),
     expectedRevision: revision,
+    seenFindings: findingsMark([]),
   });
   return { owner, approver, versionId };
 }

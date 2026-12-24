@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { modelVersions, models } from "@/db/schema";
 import { NotFound, PermissionDenied } from "@/domain/errors";
+import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
 import type { Actor, Status } from "@/domain/lifecycle";
 import { record } from "@/services/history";
 import { defaultFilter, type RegistryFilter } from "@/domain/registry-filter";
@@ -138,6 +139,18 @@ test("queue is oldest first and marks own work", async () => {
   expect(asAdmin.map((row) => row.canDecide)).toEqual([false, false, false]);
 });
 
+test("someone who submitted an earlier attempt cannot decide later", async () => {
+  const [owner, admin] = [await makeUser("model_owner"), await makeUser("admin")];
+  const versionId = await makeDraft(owner);
+  await submit(db, admin, versionId, { expectedRevision: 2 });
+  await withdraw(db, owner, versionId);
+  await submit(db, owner, versionId, { expectedRevision: 2 });
+  const former = { id: admin.id, role: "approver" } as const;
+  expect(await reviewQueue(db, former)).toMatchObject([{ versionId, canDecide: false }]);
+  const input = { expiresOn: "2027-05-31", conditions: null, today: "2027-01-01", expectedRevision: 2, seenFindings: findingsMark([]) };
+  await expect(approve(db, former, versionId, input)).rejects.toThrow(PermissionDenied);
+});
+
 test("model lists its versions", async () => {
   const [owner, approver] = [await makeUser("model_owner", "Olga"), await makeUser("approver")];
   const first = await makeDraft(owner);
@@ -148,6 +161,7 @@ test("model lists its versions", async () => {
     conditions: "internal data only",
     today: "2027-01-01",
     expectedRevision: 2,
+    seenFindings: findingsMark([]),
   });
   const second = await createVersion(db, owner, model.id, "2.0");
   expect(await getModel(db, model.id, TODAY)).toMatchObject({

@@ -1,4 +1,5 @@
 import type { HistoryAction } from "@/db/schema";
+import type { Answer } from "@/domain/vulnerabilities/finding";
 import type { Origin, Risk, Role, Status } from "@/domain/lifecycle";
 import type { SkipReason } from "@/domain/vulnerabilities/component";
 
@@ -33,6 +34,12 @@ export const SKIP_LABELS: Readonly<Record<SkipReason, string>> = {
   internal: "internal package",
 };
 
+export const ANSWER_LABELS: Readonly<Record<Answer, string>> = {
+  affected: "Affected",
+  not_affected: "Not affected",
+  fixed: "Fixed",
+};
+
 export const HISTORY_LABELS: Readonly<Record<HistoryAction, string>> = {
   create: "Created",
   edit: "Edited",
@@ -44,6 +51,9 @@ export const HISTORY_LABELS: Readonly<Record<HistoryAction, string>> = {
   retire: "Retired",
   export_evidence: "Evidence package downloaded",
   check_vulnerabilities: "New or changed serious vulnerabilities found",
+  answer_findings: "Findings answered",
+  confirm_answers: "Answers confirmed",
+  refuse_answers: "Answers refused",
   create_user: "Account created",
   update_user: "Account changed",
   reset_password: "Password set by an admin",

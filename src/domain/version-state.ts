@@ -1,5 +1,5 @@
 import { canonicalJson, sha256, type EntryContent } from "./chain";
-import { STORED_STATUSES, stepOf } from "./lifecycle";
+import { STORED_STATUSES, WORK_ACTIONS, stepOf } from "./lifecycle";
 import { isOpenForAnswers } from "./vulnerabilities/finding";
 
 /** The stored facts about a version that its history must confirm. Times are ISO text. */
@@ -29,7 +29,7 @@ type Recorded = Readonly<{
 export type VersionState = Recorded &
   Readonly<{
     owner: string | null;
-    /** Everyone who ever created, edited or submitted the version. */
+    /** Everyone who ever did one of `WORK_ACTIONS`. */
     workers: readonly string[];
     /** Rules that the history itself breaks. The app never writes such entries. */
     violations: readonly string[];
@@ -68,11 +68,16 @@ const fieldsOf = (value: unknown): Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
-const WORK: readonly string[] = ["create", "edit", "submit"];
-const DECISIONS: readonly string[] = ["approve", "reject"];
+const WORK: readonly string[] = WORK_ACTIONS;
+const DECISIONS: readonly string[] = ["approve", "reject", "confirm_answers", "refuse_answers"];
 
 /** About vulnerabilities. They do not change the version itself. */
-const FINDING_ACTIONS: readonly string[] = ["check_vulnerabilities"];
+const FINDING_ACTIONS: readonly string[] = [
+  "check_vulnerabilities",
+  "answer_findings",
+  "confirm_answers",
+  "refuse_answers",
+];
 
 const statusBefore = (action: string): string | null => (action === "edit" ? DRAFT : (stepOf(action)?.from ?? null));
 

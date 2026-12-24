@@ -10,7 +10,7 @@ import {
   type HistoryAction,
 } from "@/db/schema";
 import { NotFound, PermissionDenied } from "@/domain/errors";
-import { can, effectiveStatus, type Actor, type Origin, type Risk, type Status } from "@/domain/lifecycle";
+import { WORK_ACTIONS, can, effectiveStatus, type Actor, type Origin, type Risk, type Status } from "@/domain/lifecycle";
 import type { RegistryFilter } from "@/domain/registry-filter";
 import { parseId } from "./input";
 
@@ -139,7 +139,7 @@ export async function reviewQueue(db: Db, actor: Actor): Promise<(RegistryRow & 
       and(
         eq(modelVersions.status, "in_review"),
         eq(historyEntries.actorId, actor.id),
-        inArray(historyEntries.action, ["create", "edit"]),
+        inArray(historyEntries.action, [...WORK_ACTIONS]),
       ),
     );
   const editedByActor = new Set(ownEdits.map((edit) => edit.versionId));
