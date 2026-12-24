@@ -7,6 +7,7 @@ import { componentKey, componentListHash, type Component } from "@/domain/vulner
 import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
 import { listComponents } from "@/services/component-rows";
 import { saveComponents } from "@/services/components";
+import { record } from "@/services/history";
 import { verifyHistory } from "@/services/integrity";
 import { createVersion, factsOf, getVersion } from "@/services/registry";
 import { approve } from "@/services/workflow";
@@ -155,4 +156,38 @@ test("5,000 components are saved quickly, but not more", async () => {
   await save(owner, versionId, many.slice(1));
   expect(performance.now() - start).toBeLessThan(5_000);
   expect(await namesOf(versionId)).toHaveLength(5_000);
+});
+
+test("a changed name or date of the uploaded file is found, also in a copy", async () => {
+  const owner = await makeUser("model_owner");
+  const first = await makeDraft(owner);
+  await save(owner, first, [component()]);
+  const second = await createVersion(db, owner, (await getVersion(db, first)).model.id, "2.0");
+  expect((await verifyHistory(db)).problems).toEqual([]);
+  for (const id of [first, second]) {
+    const before = (await getVersion(db, id)).componentFile;
+    for (const componentFile of [{ ...FILE, name: "other.json" }, { ...FILE, uploadedAt: "2020-01-01T00:00:00.000Z" }, null]) {
+      await db.update(modelVersions).set({ componentFile }).where(eq(modelVersions.id, id));
+      expect((await verifyHistory(db)).problems).toEqual([`Version ${id} does not match its history: uploaded file.`]);
+    }
+    await db.update(modelVersions).set({ componentFile: before }).where(eq(modelVersions.id, id));
+  }
+});
+
+test("a file that was never uploaded is found, and one from before files were recorded is not a problem", async () => {
+  const owner = await makeUser("model_owner");
+  const versionId = await makeDraft(owner);
+  await db.update(modelVersions).set({ componentFile: FILE }).where(eq(modelVersions.id, versionId));
+  expect((await verifyHistory(db)).problems).toEqual([`Version ${versionId} does not match its history: uploaded file.`]);
+  await db.update(modelVersions).set({ componentFile: null }).where(eq(modelVersions.id, versionId));
+  await save(owner, versionId, []);
+  expect((await verifyHistory(db)).problems).toEqual([]);
+
+  const model = (await getVersion(db, versionId)).model;
+  const [old] = await db
+    .insert(modelVersions)
+    .values({ modelId: model.id, label: "old", risk: "low", status: "draft", componentFile: FILE, createdAt: new Date() })
+    .returning({ id: modelVersions.id });
+  await db.transaction((tx) => record(tx, { action: "create", actorId: owner.id, modelId: model.id, versionId: old.id }));
+  expect((await verifyHistory(db)).problems).toEqual([]);
 });

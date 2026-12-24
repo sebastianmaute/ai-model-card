@@ -214,3 +214,25 @@ test("saved output of the commands finds removed entries and proofs", async () =
     output: expect.stringContaining("Usage"),
   });
 }, 40_000);
+
+test("after one block, other calendars are asked for a week more", async () => {
+  await addHistory();
+  const [first, second, third] = [await startCalendar(), await startCalendar(), await startCalendar()];
+  const settings = { ...OFF, blockchain: throughCalendars(first.url, second.url, third.url) };
+  await anchorHead(db, settings);
+  first.confirm();
+  expect(await outcomes(settings)).toEqual(["opentimestamps current", "opentimestamps completed"]);
+  expect(await outcomes(settings)).toEqual(["opentimestamps current"]);
+  // The first block could be wrong, which only a comparison with the blockchain shows.
+  second.confirm();
+  expect(await outcomes(settings)).toEqual(["opentimestamps current", "opentimestamps completed"]);
+  const [{ detail }] = await listProofs(db, await makeUser("admin"));
+  expect(detail.match(/Bitcoin block \d+, merkle root [0-9a-f]{64}/g)).toHaveLength(2);
+
+  await ownerPool.query(`BEGIN; ALTER TABLE history_anchors DISABLE TRIGGER USER;
+    UPDATE history_anchors SET created_at = created_at - interval '8 days'; ALTER TABLE history_anchors ENABLE TRIGGER USER; COMMIT`);
+  third.confirm();
+  const before = third.requests.length;
+  expect(await outcomes(settings)).toEqual(["opentimestamps current"]);
+  expect(third.requests).toHaveLength(before);
+});

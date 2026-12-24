@@ -19,6 +19,7 @@ import { isCurrent, isSeriousInSql } from "./finding-rows";
 import { parseId } from "./input";
 
 export const PAGE_SIZE = 50;
+export const HISTORY_PAGE_SIZE = 100;
 export const ACCOUNT_HISTORY_LIMIT = 200;
 
 export type RegistryRow = Readonly<{
@@ -222,13 +223,24 @@ export async function getModel(
   };
 }
 
-/** The people a new model can be assigned to. */
+export async function modelName(db: Db, modelId: string): Promise<string> {
+  const [model] = await db.select({ name: models.name }).from(models).where(eq(models.id, parseId(modelId)));
+  if (!model) throw new NotFound();
+  return model.name;
+}
+
+/** The people a new model can be assigned to. Those with the same name are shown with their email address. */
 export async function eligibleOwners(db: Db): Promise<{ id: string; name: string }[]> {
-  return db
-    .select({ id: users.id, name: users.name })
+  const people = await db
+    .select({ id: users.id, name: users.name, email: users.email })
     .from(users)
     .where(and(eq(users.isActive, true), inArray(users.role, ["model_owner", "admin"])))
     .orderBy(asc(users.name), asc(users.id));
+  const byName = Map.groupBy(people, ({ name }) => name.toLowerCase());
+  return people.map(({ id, name, email }) => ({
+    id,
+    name: byName.get(name.toLowerCase())?.length === 1 ? name : `${name} (${email})`,
+  }));
 }
 
 const actors = alias(users, "actors");
@@ -243,13 +255,22 @@ const historyColumns = {
   snapshot: historyEntries.snapshot,
 };
 
-export async function versionHistory(db: Db, versionId: string): Promise<HistoryRow[]> {
+export async function countHistory(db: Db, versionId: string): Promise<number> {
+  const isAbout = eq(historyEntries.versionId, parseId(versionId));
+  const [{ total }] = await db.select({ total: count() }).from(historyEntries).where(isAbout);
+  return total;
+}
+
+/** One page of the history, newest first. */
+export async function versionHistory(db: Db, versionId: string, page = 1): Promise<HistoryRow[]> {
   return db
     .select(historyColumns)
     .from(historyEntries)
     .leftJoin(actors, eq(actors.id, historyEntries.actorId))
     .where(eq(historyEntries.versionId, parseId(versionId)))
-    .orderBy(desc(historyEntries.seq));
+    .orderBy(desc(historyEntries.seq))
+    .limit(HISTORY_PAGE_SIZE)
+    .offset((page - 1) * HISTORY_PAGE_SIZE);
 }
 
 /** The latest changes to accounts. Older ones stay in the database. */

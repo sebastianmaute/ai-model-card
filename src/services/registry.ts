@@ -20,7 +20,7 @@ import {
 } from "@/domain/lifecycle";
 import { copyComponents } from "./component-rows";
 import { record } from "./history";
-import { parseId, parseInput, text, violatedUniqueRule } from "./input";
+import { line, parseId, parseInput, text, violatedUniqueRule } from "./input";
 
 const MAX_NAME_LENGTH = 200;
 const MAX_LABEL_LENGTH = 50;
@@ -29,14 +29,14 @@ const MAX_DETAIL_LENGTH = 2_000;
 const MAX_DATASETS_LENGTH = 20_000;
 const MAX_RETENTION_MONTHS = 1_200;
 
-const label = text(MAX_LABEL_LENGTH).trim().min(1, "Enter a version.");
+const label = line(MAX_LABEL_LENGTH).min(1, "Enter a version.");
 const risk = z.enum(RISKS, "Choose a risk level.");
 
 const newModel = z
   .object({
-    name: text(MAX_NAME_LENGTH).trim().min(1, "Enter a name."),
+    name: line(MAX_NAME_LENGTH).min(1, "Enter a name."),
     origin: z.enum(ORIGINS, "Choose an origin."),
-    provider: text(MAX_NAME_LENGTH).trim().nullable(),
+    provider: line(MAX_NAME_LENGTH).nullable(),
     ownerId: z.string(),
     label,
     risk,
@@ -161,7 +161,7 @@ export async function createModel(
         .insert(modelVersions)
         .values({ modelId, label: model.label, risk: model.risk, status: "draft", createdAt: new Date() })
         .returning({ versionId: modelVersions.id });
-      await record(tx, { action: "create", actorId: actor.id, modelId, versionId });
+      await record(tx, { action: "create", actorId: actor.id, modelId, versionId, snapshot: { componentFile: null } });
       return { modelId, versionId };
     });
   } catch (error) {
@@ -205,7 +205,8 @@ export async function createVersion(db: Db, actor: Actor, modelId: string, newLa
         })
         .returning({ versionId: modelVersions.id });
       await copyComponents(tx, latest.id, versionId);
-      await record(tx, { action: "create", actorId: actor.id, modelId: id, versionId });
+      const snapshot = { componentFile: latest.componentFile };
+      await record(tx, { action: "create", actorId: actor.id, modelId: id, versionId, snapshot });
       return versionId;
     });
   } catch (error) {

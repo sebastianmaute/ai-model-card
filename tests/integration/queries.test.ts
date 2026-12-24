@@ -7,7 +7,7 @@ import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
 import type { Actor, Status } from "@/domain/lifecycle";
 import { record } from "@/services/history";
 import { defaultFilter, type RegistryFilter } from "@/domain/registry-filter";
-import { accountHistory, eligibleOwners, getModel, reviewQueue, search, versionHistory } from "@/services/queries";
+import { HISTORY_PAGE_SIZE, accountHistory, countHistory, eligibleOwners, getModel, reviewQueue, search, versionHistory } from "@/services/queries";
 import { createVersion, getVersion, saveCard } from "@/services/registry";
 import { answerFindings } from "@/services/findings";
 import { createUser, updateUser } from "@/services/users";
@@ -207,6 +207,20 @@ test("history order is stable", async () => {
   expect(entries.map((entry) => entry.reason)).toEqual(reasons.toReversed());
 });
 
+test("a long history has pages", async () => {
+  const owner = await makeUser("model_owner");
+  const versionId = await makeDraft(owner);
+  const { model } = await getVersion(db, versionId);
+  await db.transaction(async (tx) => {
+    const entry = { versionId, modelId: model.id, actorId: owner.id, action: "edit" } as const;
+    for (let i = 0; i < HISTORY_PAGE_SIZE; i += 1) await record(tx, { ...entry, reason: String(i) });
+  });
+  expect(await countHistory(db, versionId)).toBe(HISTORY_PAGE_SIZE + 2);
+  const [first, second] = [await versionHistory(db, versionId), await versionHistory(db, versionId, 2)];
+  expect([first.length, first.at(-1)?.reason]).toEqual([HISTORY_PAGE_SIZE, "0"]);
+  expect(second.map(({ action }) => action)).toEqual(["edit", "create"]);
+});
+
 test("account history shows who was changed and how", async () => {
   const admin = await makeUser("admin", "Ada");
   const id = await createUser(db, null, {
@@ -239,6 +253,17 @@ test("only active model owners and admins can own a model", async () => {
   expect(await eligibleOwners(db)).toEqual([
     { id: admin.id, name: "Ada" },
     { id: owner.id, name: "Olga" },
+  ]);
+});
+
+test("owners with the same name can be told apart", async () => {
+  const people = [await makeUser("model_owner", "Sam Lee"), await makeUser("admin", "sam lee")];
+  await makeUser("model_owner", "Olga");
+  const names = new Map((await eligibleOwners(db)).map(({ id, name }) => [id, name]));
+  expect([...names.values()]).toContain("Olga");
+  expect(people.map(({ id }) => names.get(id))).toEqual([
+    `Sam Lee (${people[0].id}@example.test)`,
+    `sam lee (${people[1].id}@example.test)`,
   ]);
 });
 

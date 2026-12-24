@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { NotFound, ValidationFailed } from "@/domain/errors";
+import { printable } from "@/domain/plain-text";
 
 /** Checks input from outside, and reports the first problem of each field. */
 export function parseInput<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
@@ -31,3 +32,7 @@ export const text = (maxLength: number) =>
     .string()
     .overwrite((value) => value.replaceAll("\u0000", "").toWellFormed())
     .max(maxLength, `Use at most ${maxLength} characters.`);
+
+/** One line, for names. Characters that hide or reverse text could make one name look like another. */
+export const line = (maxLength: number) =>
+  z.string().overwrite(printable).trim().max(maxLength, `Use at most ${maxLength} characters.`);

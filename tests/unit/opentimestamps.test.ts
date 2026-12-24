@@ -114,3 +114,14 @@ test.each(BAD_ANSWERS)("one bad calendar does not hold up the finished proof of 
   // The other promise stays, so that the calendar can still keep it.
   expect(readOts(upgraded!, HASH)).toMatchObject({ blocks: [{ height: BLOCK_HEIGHT }], pending: [bad.url] });
 });
+
+test("after one block, the other calendars can still add theirs", async () => {
+  const [first, second] = [await startCalendar(), await startCalendar()];
+  const proof = await requestOts(HASH, [first.url, second.url]);
+  first.confirm();
+  const once = (await upgradeOts(proof, HASH, trustAll))!;
+  expect(readOts(once, HASH)).toMatchObject({ blocks: [{}], pending: [second.url] });
+  expect(await upgradeOts(once, HASH, trustAll)).toBeNull();
+  second.confirm();
+  expect(readOts((await upgradeOts(once, HASH, trustAll))!, HASH)).toMatchObject({ blocks: [{}, {}], pending: [] });
+});

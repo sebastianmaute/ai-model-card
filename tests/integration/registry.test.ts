@@ -1,12 +1,13 @@
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { historyEntries, modelVersions } from "@/db/schema";
+import { users } from "@/db/auth-schema";
 import { emptyCard } from "@/domain/card";
 import { emptyDetails } from "@/domain/details";
 import { InvalidTransition, NotFound, PermissionDenied, StaleEdit } from "@/domain/errors";
 import type { StoredStatus } from "@/domain/lifecycle";
 import { createModel, createVersion, factsOf, getVersion, saveCard } from "@/services/registry";
-import { updateUser } from "@/services/users";
+import { createUser, updateUser } from "@/services/users";
 import { FULL_CARD, db, makeDraft, makeUser, ownerDb } from "./helpers";
 
 const input = (ownerId: string) => ({
@@ -242,4 +243,23 @@ test("details are copied to new versions, and kept when a save does not mention 
   const { details, model } = await getVersion(db, first);
   expect(details).toEqual(saved);
   expect((await getVersion(db, await createVersion(db, owner, model.id, "2.0"))).details).toEqual(saved);
+});
+
+test("names cannot contain characters that hide or reverse text", async () => {
+  const owner = await makeUser("model_owner");
+  const { versionId } = await createModel(db, owner, {
+    name: "Credit\u202e gnirocs\nnew\u200f",
+    origin: "third_party",
+    provider: "A\u2066cme",
+    ownerId: owner.id,
+    label: "\u200e1.0",
+    risk: "low",
+  });
+  const { model, label } = await getVersion(db, versionId);
+  expect([model.name, model.provider, label]).toEqual(["Credit gnirocs new", "A cme", "1.0"]);
+  await expect(createVersion(db, owner, model.id, "\u202e")).rejects.toMatchObject({ fields: { label: "Enter a version." } });
+
+  const id = await createUser(db, null, { email: "r@x.test", name: "Ada\u202e nimdA", password: "long enough password", role: "viewer" });
+  const [user] = await db.select({ name: users.name }).from(users).where(eq(users.id, id));
+  expect(user.name).toBe("Ada nimdA");
 });

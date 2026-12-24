@@ -1,5 +1,8 @@
 import { sql } from "drizzle-orm";
 import { expect, test } from "vitest";
+import { listFindings } from "@/services/finding-queries";
+import { suggestionsFor, takeOver } from "@/services/finding-takeover";
+import { addFinding, answerFindings } from "@/services/findings";
 import { createVersion, getVersion } from "@/services/registry";
 import { changeOwnPassword, createUser, setPassword, updateUser } from "@/services/users";
 import { withdraw } from "@/services/workflow";
@@ -67,4 +70,33 @@ test("changes to users do not block what these users write", async () => {
   await expectNoDeadlock(() => updateUser(db, admin, other, { role: "viewer", isActive: true }), "users", other);
   await expectNoDeadlock(() => setPassword(db, admin, other, "another long password"), "users", admin.id);
   await expectNoDeadlock(() => changeOwnPassword(db, admin, PASSWORD, "a third long password"), "users", admin.id);
+});
+
+test("answers and findings that are taken over are stored before the history is locked", async () => {
+  const { owner, versionId } = await makeListed(python("torch"));
+  const osv = await startOsv({ torch: ["CVE-1"] });
+  await osv.check();
+  const [{ id }] = await listFindings(db, versionId);
+  await answerFindings(db, owner, versionId, { findingIds: [id], answer: "affected", reason: "Because" });
+  await addFinding(db, owner, versionId, { title: "Repeats secrets", description: "", severity: "high", url: "" });
+  const second = await createVersion(db, owner, (await getVersion(db, versionId)).model.id, "2.0");
+  await osv.check();
+  const { answers, manual } = await suggestionsFor(db, second);
+  const chosen = { answerIds: answers.map(({ answerId }) => answerId), findingIds: manual.map((finding) => finding.id) };
+
+  let running: Promise<unknown> = Promise.resolve();
+  const written = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${HISTORY_LOCK})`);
+    running = takeOver(db, owner, second, chosen);
+    await waitsForHistory();
+    const { rows } = await ownerPool.query(
+      `SELECT DISTINCT relation::regclass::text AS name FROM pg_locks
+       WHERE mode = 'RowExclusiveLock' AND relation IN ('findings'::regclass, 'finding_events'::regclass)
+       AND pid IN (SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = $1)`,
+      [HISTORY_LOCK],
+    );
+    return rows.map(({ name }) => name).toSorted();
+  });
+  await running;
+  expect(written).toEqual(["finding_events", "findings"]);
 });

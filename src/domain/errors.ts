@@ -6,6 +6,9 @@ export class AppError extends Error {
   }
 }
 
+/** Reloading empties every open form. */
+export const COPY_AND_RELOAD = "If you typed something, copy it first. Then reload the page and try again.";
+
 export class PermissionDenied extends AppError {
   constructor(message = "You are not allowed to do this.") {
     super(message);
@@ -27,7 +30,7 @@ export class InvalidTransition extends AppError {
 }
 
 export class StaleEdit extends AppError {
-  constructor(message = "This card has changed since you opened it. Reload the page and try again.") {
+  constructor(message = `This card has changed since you opened it. ${COPY_AND_RELOAD}`) {
     super(message);
   }
 }

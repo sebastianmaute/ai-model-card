@@ -29,6 +29,7 @@ export async function saveComponents(db: Db, actor: Actor, versionId: string, in
     throw new ValidationFailed({ file: "A version can have at most 5,000 components." });
   }
   const hasList = components.length > 0;
+  const componentFile = hasList ? input.file : null;
   await db.transaction(async (tx) => {
     await tx.select({ id: modelVersions.id }).from(modelVersions).where(eq(modelVersions.id, id)).for("no key update");
     const current = await getVersion(tx, id);
@@ -41,11 +42,12 @@ export async function saveComponents(db: Db, actor: Actor, versionId: string, in
         revision: current.revision + 1,
         componentHash: hasList ? componentListHash(components) : null,
         componentCount: hasList ? components.length : null,
-        componentFile: hasList ? input.file : null,
+        componentFile,
         vulnerabilitiesCheckedAt: null,
       })
       .where(eq(modelVersions.id, id));
     await replaceComponents(tx, id, components);
-    await record(tx, { action: "edit", actorId: actor.id, modelId: current.model.id, versionId: id });
+    const entry = { actorId: actor.id, modelId: current.model.id, versionId: id };
+    await record(tx, { ...entry, action: "edit", snapshot: { componentFile } });
   });
 }

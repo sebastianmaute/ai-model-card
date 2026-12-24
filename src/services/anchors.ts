@@ -11,6 +11,8 @@ import type { EffectiveSettings } from "./settings";
 
 const OPENTIMESTAMPS = "OpenTimestamps";
 const SHOWN_PROOFS = 100;
+/** How long calendars can still add their block after another one did. The first block could be wrong. */
+const MORE_BLOCKS_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Fingerprints of the only certificates that timestamps may have, or `null` if any may. */
 export type ExpectedSigners = readonly string[] | null;
@@ -134,11 +136,14 @@ async function completePending(
     .from(historyAnchors)
     .where(eq(historyAnchors.method, "opentimestamps"))
     .orderBy(asc(historyAnchors.seq), asc(historyAnchors.createdAt));
+  // The first row of each entry comes last here, so its time stays.
+  const requestedAt = new Map(stored.toReversed().map(({ seq, createdAt }) => [seq, createdAt.getTime()]));
+  const isRecent = ({ seq }: StoredAnchor): boolean => Date.now() - (requestedAt.get(seq) ?? 0) < MORE_BLOCKS_MS;
   const results: AnchorResult[] = [];
   for (const anchor of latestPerEntry(stored)) {
     const { seq, hash, method, provider } = anchor;
     try {
-      if (readOts(proofBytes(anchor), hash).blocks.length > 0) continue;
+      if (readOts(proofBytes(anchor), hash).blocks.length > 0 && !isRecent(anchor)) continue;
       const upgraded = await upgradeOts(proofBytes(anchor), hash, isTrusted);
       if (!upgraded) continue;
       await store(db, { seq, hash }, { method, provider }, upgraded);
@@ -194,8 +199,8 @@ async function describe(anchor: StoredAnchor, signers: ExpectedSigners): Promise
     }
     const { blocks } = readOts(proofBytes(anchor), hash);
     if (blocks.length === 0) return { ...proof, state: "pending", detail: "Waiting for the Bitcoin blockchain" };
-    const [{ height, merkleRoot }] = blocks;
-    return { ...proof, state: "blockUnchecked", detail: `Bitcoin block ${height}, merkle root ${merkleRoot}` };
+    const detail = blocks.map(({ height, merkleRoot }) => `Bitcoin block ${height}, merkle root ${merkleRoot}`).join("; ");
+    return { ...proof, state: "blockUnchecked", detail };
   } catch (error) {
     if (!(error instanceof ProofError)) throw error;
     return { ...proof, state: "damaged", detail: error.message };

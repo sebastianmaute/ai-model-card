@@ -4,7 +4,7 @@ import { users } from "@/db/auth-schema";
 import type { Db, Tx } from "@/db/client";
 import { historyEntries, modelVersions, type CardSnapshot } from "@/db/schema";
 import { SECTIONS, missingSections } from "@/domain/card";
-import { InvalidTransition, NotFound, StaleEdit, ValidationFailed } from "@/domain/errors";
+import { COPY_AND_RELOAD, InvalidTransition, NotFound, StaleEdit, ValidationFailed } from "@/domain/errors";
 import { check, type Action, type Actor } from "@/domain/lifecycle";
 import { findingsMark, openFindings } from "@/domain/vulnerabilities/findings-mark";
 import { cardHash } from "@/domain/version-state";
@@ -117,7 +117,7 @@ async function requireSeenFindings(
 ): Promise<Pick<NonNullable<CardSnapshot["approval"]>, "openFindings" | "check">> {
   const list = await listFindings(tx, id);
   if (findingsMark(list) !== seenFindings) {
-    throw new StaleEdit("The vulnerabilities of this version have changed since you opened it. Reload the page and try again.");
+    throw new StaleEdit(`The vulnerabilities of this version have changed since you opened it. ${COPY_AND_RELOAD}`);
   }
   if (!components && list.length === 0) return {};
   // Only facts are used here, so it does not matter whether checks are switched on.

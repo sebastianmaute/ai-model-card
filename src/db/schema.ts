@@ -52,6 +52,8 @@ export type CardSnapshot = Card &
   }>;
 /** The file that a component list was read from. The file itself is not stored. */
 export type ComponentFile = Readonly<{ name: string; sha256: string; uploadedAt: string }>;
+/** The uploaded file after a version was created or its list was saved. Entries from before this was recorded have none. */
+export type FileSnapshot = Readonly<{ componentFile: ComponentFile | null }>;
 /** Serious findings that a check found for the first time, or that got worse. */
 export type CheckSnapshot = Readonly<{
   serious: readonly Readonly<{
@@ -87,6 +89,7 @@ export type SettingsSnapshot = Readonly<{
 
 export type EntrySnapshot =
   | CardSnapshot
+  | FileSnapshot
   | CheckSnapshot
   | AnswerSnapshot
   | AddedSnapshot

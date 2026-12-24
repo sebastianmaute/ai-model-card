@@ -2,11 +2,12 @@ import { asc, gt, lt } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, DbOrTx } from "@/db/client";
 import { historyEntries, type AccountSnapshot } from "@/db/schema";
-import { GENESIS_HASH, contentHash, findBreaks, type ChainPosition } from "@/domain/chain";
+import { GENESIS_HASH, canonicalJson, contentHash, findBreaks, type ChainPosition } from "@/domain/chain";
 import { PermissionDenied } from "@/domain/errors";
 import { ROLES, type Actor } from "@/domain/lifecycle";
 import { differences, stateAfter, type VersionState } from "@/domain/version-state";
 import { describeCertificate } from "@/evidence/certificate";
+import { fieldsOf } from "@/lib/json-fields";
 import { checkAnchors, readAnchors, type AnchoredEntry, type ExpectedSigners } from "./anchors";
 import { listHashes } from "./component-rows";
 import { findingDifferences, withEntry, type RecordedFindings } from "./finding-integrity";
@@ -31,11 +32,17 @@ function compare(
   version: VersionDetail,
   expected: VersionState | undefined,
   listHash: string | null,
+  isSameFile: boolean,
   wrongFindings: readonly string[],
 ): string[] {
   if (!expected) return [`Version ${version.id} has no history.`];
   const isSameList = listHash === (version.components?.hash ?? null);
-  const wrong = [...differences(recordOf(version), expected), ...(isSameList ? [] : ["component list"]), ...wrongFindings];
+  const wrong = [
+    ...differences(recordOf(version), expected),
+    ...(isSameList ? [] : ["component list"]),
+    ...(isSameFile ? [] : ["uploaded file"]),
+    ...wrongFindings,
+  ];
   const { violations } = expected;
   return [
     ...(wrong.length > 0 ? [`Version ${version.id} does not match its history: ${wrong.join(", ")}.`] : []),
@@ -98,10 +105,24 @@ function settingsProblems(admins: ReadonlySet<string>, { action, actorId, seq, s
   ];
 }
 
+/** What the history says about the uploaded file of each version. */
+type RecordedFiles = ReadonlyMap<string, unknown>;
+
+/** Cards are saved without this field, and so was everything before files were recorded. */
+function recordedFile({ action, snapshot }: Entry): { file: unknown } | null {
+  const fields = fieldsOf(snapshot);
+  const isAboutFile = (action === "create" || action === "edit") && "componentFile" in fields;
+  return isAboutFile ? { file: fields.componentFile } : null;
+}
+
+const hasRecordedFile = ({ id, componentFile }: VersionDetail, files: RecordedFiles): boolean =>
+  !files.has(id) || canonicalJson(files.get(id)) === canonicalJson(componentFile);
+
 async function checkVersions(
   db: DbOrTx,
   states: ReadonlyMap<string, VersionState>,
   findings: RecordedFindings,
+  files: RecordedFiles,
   batchSize: number,
 ): Promise<string[]> {
   const problems: string[] = [];
@@ -113,7 +134,13 @@ async function checkVersions(
     const wrongFindings = await findingDifferences(db, ids, findings);
     problems.push(
       ...versions.flatMap((version) =>
-        compare(version, states.get(version.id), hashes.get(version.id) ?? null, wrongFindings.get(version.id) ?? []),
+        compare(
+          version,
+          states.get(version.id),
+          hashes.get(version.id) ?? null,
+          hasRecordedFile(version, files),
+          wrongFindings.get(version.id) ?? [],
+        ),
       ),
     );
     if (versions.length < batchSize) return problems;
@@ -130,6 +157,7 @@ export async function verifyHistory(
     async (tx) => {
       const states = new Map<string, VersionState>();
       const findings = new Map<string, ReturnType<typeof withEntry>>();
+      const files = new Map<string, unknown>();
       const problems = await entriesBeforeFirst(tx);
       const anchors = await readAnchors(tx);
       const wanted = new Set([...anchors.map((anchor) => anchor.seq), ...(saved ? [saved.seq] : [])]);
@@ -156,6 +184,8 @@ export async function verifyHistory(
             const content = contentOf(entry);
             states.set(entry.versionId, stateAfter(states.get(entry.versionId), content));
             findings.set(entry.versionId, withEntry(findings.get(entry.versionId), content));
+            const recorded = recordedFile(entry);
+            if (recorded) files.set(entry.versionId, recorded.file);
           }
         }
         entries += batch.length;
@@ -163,7 +193,7 @@ export async function verifyHistory(
         if (batch.length < batchSize) break;
       }
       problems.push(
-        ...(await checkVersions(tx, states, findings, batchSize)),
+        ...(await checkVersions(tx, states, findings, files, batchSize)),
         ...(await checkAnchors(anchors, found, timestampSigners)),
         ...(saved ? compareSaved(saved, found.get(saved.seq)?.hash) : []),
       );

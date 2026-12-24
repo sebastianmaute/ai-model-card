@@ -107,7 +107,9 @@ export async function takeOver(db: Db, actor: Actor, versionId: string, input: T
       const text = `Taken over from version ${offered.fromVersion}: ${reason.replace(PREFIX, "")}`;
       return found ? [{ finding: found, kind: "answer" as const, answer, reason: text }] : [];
     });
-    if (manual.length > 0) await insertManual(tx, target, actor, manual);
-    if (events.length > 0) await addEvents(tx, target, "answer_findings", actor, events, null);
+    return [
+      ...(manual.length > 0 ? [await insertManual(tx, target, actor, manual)] : []),
+      ...(events.length > 0 ? [await addEvents(tx, target, "answer_findings", actor, events, null)] : []),
+    ];
   });
 }

@@ -141,7 +141,7 @@ async function completion(
   }
 }
 
-/** Returns the proof with its Bitcoin block, or null as long as no calendar has one. */
+/** Returns the proof with every Bitcoin block that calendars added since, or null if there is no new one. */
 export async function upgradeOts(proof: Buffer, text: string, isTrusted: TrustCheck): Promise<Buffer | null> {
   const { digest, tree } = openProof(proof, text);
   const proofWith = (answers: Answers): Buffer => writeProof(digest, completed(tree, answers));
@@ -153,5 +153,5 @@ export async function upgradeOts(proof: Buffer, text: string, isTrusted: TrustCh
     }),
   );
   const upgraded = proofWith(new Map(answers.flat()));
-  return readOts(upgraded, text).blocks.length > 0 ? upgraded : null;
+  return readOts(upgraded, text).blocks.length > recordsIn(tree, digest).blocks.length ? upgraded : null;
 }

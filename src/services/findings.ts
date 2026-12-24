@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Db } from "@/db/client";
 import { findingEvents, findings } from "@/db/schema";
 import { isSecureAddress } from "@/domain/details";
-import { NotFound, StaleEdit } from "@/domain/errors";
+import { COPY_AND_RELOAD, NotFound, StaleEdit } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
 import {
   ANSWERS,
@@ -19,7 +19,7 @@ import {
 } from "@/domain/vulnerabilities/finding";
 import { addEvents, changeFindings, insertManual } from "./finding-events";
 import { factsFrom, readFindings } from "./finding-rows";
-import { parseInput, text } from "./input";
+import { line, parseInput, text } from "./input";
 
 const MAX_REASON_LENGTH = 5_000;
 const MAX_TITLE_LENGTH = 200;
@@ -44,7 +44,7 @@ const decisionInput = z.discriminatedUnion("decision", [
 ]);
 
 const problemInput = z.object({
-  title: text(MAX_TITLE_LENGTH).trim().min(1, "Enter a title."),
+  title: line(MAX_TITLE_LENGTH).min(1, "Enter a title."),
   description: text(MAX_DESCRIPTION_LENGTH).trim(),
   severity: z.enum(SEVERITIES, "Choose a severity."),
   url: text(MAX_URL_LENGTH)
@@ -61,7 +61,7 @@ export type DecisionInput = Readonly<{
   reason: string;
 }>;
 
-export const OUTDATED = "These findings have changed since you opened the page, so nothing was saved. Reload the page and try again.";
+export const OUTDATED = `These findings have changed since you opened the page, so nothing was saved. ${COPY_AND_RELOAD}`;
 
 /** Explains why something chosen is not there: unknown here, or only outdated. */
 async function refuse(isKnown: () => Promise<boolean>, chosenIds: readonly string[]): Promise<never> {
@@ -87,7 +87,7 @@ export async function answerFindings(db: Db, actor: Actor, versionId: string, in
     }
     if (chosen.some(({ row }) => !row.isReported)) throw new StaleEdit(OUTDATED);
     const events = chosen.map((finding) => ({ finding, kind: "answer" as const, answer, reason }));
-    await addEvents(tx, target, "answer_findings", actor, events, reason);
+    return [await addEvents(tx, target, "answer_findings", actor, events, reason)];
   });
 }
 
@@ -117,12 +117,14 @@ export async function decideOnAnswers(db: Db, actor: Actor, versionId: string, i
     }
     const action = decision === "confirm" ? "confirm_answers" : "refuse_answers";
     const events = chosen.map((finding) => ({ finding, kind: decision, answer: null, reason: reason || null }));
-    await addEvents(tx, target, action, actor, events, reason || null);
+    return [await addEvents(tx, target, action, actor, events, reason || null)];
   });
 }
 
 /** Adds a problem of the model itself, which no source knows. It cannot be edited or deleted afterwards. */
 export async function addFinding(db: Db, actor: Actor, versionId: string, input: NewFinding): Promise<void> {
   const problem = parseInput(problemInput, input);
-  await changeFindings(db, actor, versionId, canReport, (tx, target) => insertManual(tx, target, actor, [problem]));
+  await changeFindings(db, actor, versionId, canReport, async (tx, target) => [
+    await insertManual(tx, target, actor, [problem]),
+  ]);
 }

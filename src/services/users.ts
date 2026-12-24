@@ -7,9 +7,10 @@ import { NotFound, PermissionDenied, ValidationFailed } from "@/domain/errors";
 import { ROLES, type Actor, type Role } from "@/domain/lifecycle";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/password-rules";
 import { record } from "./history";
-import { parseId, parseInput, violatedUniqueRule } from "./input";
+import { line, parseId, parseInput, violatedUniqueRule } from "./input";
 
 const MAX_FAILED_PASSWORD_CHECKS = 5;
+const MAX_NAME_LENGTH = 200;
 const PASSWORD_PROVIDER = "credential";
 
 const password = z
@@ -19,7 +20,7 @@ const password = z
 
 const newUser = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address.")),
-  name: z.string().trim().min(1, "Enter a name.").max(200, "Use at most 200 characters."),
+  name: line(MAX_NAME_LENGTH).min(1, "Enter a name."),
   password,
   role: z.enum(ROLES, "Choose a role."),
 });
