@@ -2,6 +2,7 @@
   "name": "model-card",
   "version": "0.1.0",
   "private": true,
+  "license": "EUPL-1.2",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

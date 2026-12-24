@@ -177,4 +177,12 @@ Articles 19 and 26 of the EU AI Act ask for logs of high-risk systems to be kept
 
 The tests create their own databases `modelcard_test_1` to `modelcard_test_4` and `modelcard_e2e`, and never touch `modelcard`.
 
-The design is in [docs/superpowers/specs](docs/superpowers/specs/2026-12-24-model-registry-design.md), and that of the vulnerability checks [next to it](docs/superpowers/specs/2026-12-24-vulnerability-registers-design.md). Some files were adapted from AI PM Cockpit 1.23.1 (EUPL-1.2) and say so in their first line. The font in `assets/` has its own licence next to it.
+The design is in [docs/superpowers/specs](docs/superpowers/specs/2026-12-24-model-registry-design.md), and that of the vulnerability checks [next to it](docs/superpowers/specs/2026-12-24-vulnerability-registers-design.md).
+
+## Licence
+
+Copyright © 2026 Sebastian Maute
+
+Licensed under the EUPL, version 1.2. The full text is in [LICENSE](LICENSE).
+
+Some files were adapted from AI PM Cockpit 1.23.1, which has the same licence and copyright holder. They say so in their first line. The font in `assets/` has its own licence next to it.
