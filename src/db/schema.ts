@@ -62,10 +62,13 @@ export type CheckSnapshot = Readonly<{
 }>;
 /** Answers to findings, or decisions about them, exactly as they are stored. */
 export type AnswerSnapshot = Readonly<{ events: readonly (FindingEvent & Readonly<{ about: string }>)[] }>;
+export type AddedFinding = Readonly<{ id: string; title: string; description: string; severity: Severity; url: string }>;
+/** Findings that a person described. They never change afterwards. */
+export type AddedSnapshot = Readonly<{ added: readonly AddedFinding[] }>;
 /** What an account looked like after a change. Never contains a password. */
 export type AccountSnapshot = Readonly<{ role: Role; isActive: boolean }>;
 
-export type EntrySnapshot = CardSnapshot | CheckSnapshot | AnswerSnapshot | AccountSnapshot;
+export type EntrySnapshot = CardSnapshot | CheckSnapshot | AnswerSnapshot | AddedSnapshot | AccountSnapshot;
 
 export type HistoryAction =
   | Action
@@ -76,6 +79,7 @@ export type HistoryAction =
   | "answer_findings"
   | "confirm_answers"
   | "refuse_answers"
+  | "add_finding"
   | "create_user"
   | "update_user"
   | "reset_password"

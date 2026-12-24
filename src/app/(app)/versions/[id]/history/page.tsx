@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getDb } from "@/db/client";
-import type { AnswerSnapshot, CardSnapshot, CheckSnapshot, EntrySnapshot } from "@/db/schema";
+import type { AddedSnapshot, AnswerSnapshot, CardSnapshot, CheckSnapshot, EntrySnapshot } from "@/db/schema";
 import { SECTIONS } from "@/domain/card";
 import { requireActor } from "@/lib/actor";
 import { formatDateTime } from "@/lib/dates";
@@ -49,6 +49,23 @@ function Answers({ events }: AnswerSnapshot) {
   );
 }
 
+function AddedFindings({ added }: AddedSnapshot) {
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm text-primary">
+        {added.length} {added.length === 1 ? "finding" : "findings"}
+      </summary>
+      <ul className="mt-2 flex flex-col gap-1 rounded-md bg-muted p-3 text-sm wrap-anywhere">
+        {added.map(({ id, title, severity }) => (
+          <li key={id}>
+            {title}: severity {severity}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function CardAtThisPoint({ snapshot }: { snapshot: CardSnapshot }) {
   return (
     <details>
@@ -78,6 +95,7 @@ function CardAtThisPoint({ snapshot }: { snapshot: CardSnapshot }) {
 function Snapshot({ snapshot }: { snapshot: EntrySnapshot }) {
   if ("serious" in snapshot) return <FoundVulnerabilities serious={snapshot.serious} />;
   if ("events" in snapshot) return <Answers events={snapshot.events} />;
+  if ("added" in snapshot) return <AddedFindings added={snapshot.added} />;
   // Changes to accounts are not about versions, so only cards are left.
   return <CardAtThisPoint snapshot={snapshot as CardSnapshot} />;
 }

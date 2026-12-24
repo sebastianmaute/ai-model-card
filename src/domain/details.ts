@@ -23,6 +23,7 @@ export const emptyDetails: Details = {
 };
 
 export const isWebAddress = (text: string): boolean => /^https?:\/\/\S+$/i.test(text) && URL.canParse(text);
+export const isSecureAddress = (text: string): boolean => isWebAddress(text) && /^https:/i.test(text);
 
 function parseDataset(line: string): Dataset {
   const lastWord = line.split(/\s+/).at(-1) ?? "";

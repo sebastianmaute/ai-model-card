@@ -54,6 +54,7 @@ export const HISTORY_LABELS: Readonly<Record<HistoryAction, string>> = {
   answer_findings: "Findings answered",
   confirm_answers: "Answers confirmed",
   refuse_answers: "Answers refused",
+  add_finding: "Finding added",
   create_user: "Account created",
   update_user: "Account changed",
   reset_password: "Password set by an admin",

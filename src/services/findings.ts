@@ -1,27 +1,29 @@
-import { randomUUID } from "node:crypto";
 import { and, count, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import type { Db, Tx } from "@/db/client";
-import { findingEvents, findings, modelVersions, type HistoryAction } from "@/db/schema";
-import { InvalidTransition, NotFound, PermissionDenied, StaleEdit } from "@/domain/errors";
-import type { Actor, VersionFacts } from "@/domain/lifecycle";
+import type { Db } from "@/db/client";
+import { findingEvents, findings } from "@/db/schema";
+import { isSecureAddress } from "@/domain/details";
+import { NotFound, StaleEdit } from "@/domain/errors";
+import type { Actor } from "@/domain/lifecycle";
 import {
   ANSWERS,
+  SEVERITIES,
   canAnswer,
   canConfirm,
-  isOpenForAnswers,
+  canReport,
   stateOf,
   type Answer,
-  type FindingEvent,
-  type FindingStatus,
+  type Severity,
 } from "@/domain/vulnerabilities/finding";
-import { factsFrom, readFindings, type FindingWithEvents, type StoredFinding } from "./finding-rows";
-import { record } from "./history";
-import { parseId, parseInput, text } from "./input";
-import { factsOf, getVersion } from "./registry";
+import { addEvents, changeFindings, insertManual } from "./finding-events";
+import { factsFrom, readFindings } from "./finding-rows";
+import { parseInput, text } from "./input";
 
 const MAX_REASON_LENGTH = 5_000;
-const MAX_AT_ONCE = 500;
+const MAX_TITLE_LENGTH = 200;
+const MAX_DESCRIPTION_LENGTH = 5_000;
+const MAX_URL_LENGTH = 2_000;
+export const MAX_AT_ONCE = 500;
 
 const ids = (nothing: string) =>
   z.array(z.string()).min(1, nothing).max(MAX_AT_ONCE, `Choose at most ${MAX_AT_ONCE} at once.`);
@@ -39,6 +41,16 @@ const decisionInput = z.discriminatedUnion("decision", [
   z.object({ decision: z.literal("refuse"), answerIds, reason: requiredReason }),
 ]);
 
+const problemInput = z.object({
+  title: text(MAX_TITLE_LENGTH).trim().min(1, "Enter a title."),
+  description: text(MAX_DESCRIPTION_LENGTH).trim(),
+  severity: z.enum(SEVERITIES, "Choose a severity."),
+  url: text(MAX_URL_LENGTH)
+    .trim()
+    .refine((url) => url === "" || isSecureAddress(url), "Enter an address that starts with https://."),
+});
+
+export type NewFinding = Readonly<{ title: string; description: string; severity: Severity; url: string }>;
 export type AnswerInput = Readonly<{ findingIds: readonly string[]; answer: Answer; reason: string }>;
 export type DecisionInput = Readonly<{
   /** The answers that were on the page, so that nobody confirms one they have not seen. */
@@ -47,63 +59,7 @@ export type DecisionInput = Readonly<{
   reason: string;
 }>;
 
-const OUTDATED = "These findings have changed since you opened the page, so nothing was saved. Reload the page and try again.";
-
-const nameOf = (row: StoredFinding): string =>
-  row.componentName === null ? row.title : `${row.vulnerabilityId} in ${row.componentName} ${row.componentVersion}`;
-
-/** Locks the version, so that a check and other answers wait until this is saved. */
-async function changeFindings(
-  db: Db,
-  actor: Actor,
-  versionId: string,
-  isAllowed: (actor: Actor, facts: VersionFacts) => boolean,
-  change: (tx: Tx, versionId: string, modelId: string) => Promise<void>,
-): Promise<void> {
-  const id = parseId(versionId);
-  await db.transaction(async (tx) => {
-    await tx.select({ id: modelVersions.id }).from(modelVersions).where(eq(modelVersions.id, id)).for("no key update");
-    const { model } = await getVersion(tx, id);
-    const facts = await factsOf(tx, id);
-    if (!isOpenForAnswers(facts.status)) throw new InvalidTransition();
-    if (!isAllowed(actor, facts)) throw new PermissionDenied();
-    await change(tx, id, model.id);
-  });
-}
-
-type NewEvent = Pick<FindingEvent, "kind" | "answer" | "reason">;
-
-/** Later than everything that already counts, so that the order is never a tie. */
-function timeAfter({ row, events }: FindingWithEvents, now: Date): Date {
-  const earlier = [row.answersCountFrom?.getTime() ?? 0, ...events.map(({ at }) => Date.parse(at))];
-  return new Date(Math.max(now.getTime(), ...earlier.map((time) => time + 1)));
-}
-
-/** Saves the same event for several findings, with one history entry for all of them. */
-async function addEvents(
-  tx: Tx,
-  version: Readonly<{ versionId: string; modelId: string }>,
-  action: HistoryAction,
-  actor: Actor,
-  chosen: readonly FindingWithEvents[],
-  content: NewEvent,
-): Promise<void> {
-  const now = new Date();
-  const added = chosen.map((finding) => {
-    const { id: findingId, severity, isExploited } = finding.row;
-    const at = timeAfter(finding, now);
-    return { finding, at, event: { id: randomUUID(), findingId, ...content, actorId: actor.id, severity, isExploited } };
-  });
-  await tx.insert(findingEvents).values(added.map(({ event, at }) => ({ ...event, at })));
-  const events = added.map(({ finding, event, at }) => ({ ...event, at: at.toISOString(), about: nameOf(finding.row) }));
-  const byStatus = Map.groupBy(added, ({ finding, event, at }): FindingStatus => {
-    return stateOf(factsFrom(finding.row), [...finding.events, { ...event, at: at.toISOString() }]).status;
-  });
-  for (const [status, group] of byStatus) {
-    await tx.update(findings).set({ status }).where(inArray(findings.id, group.map(({ event }) => event.findingId)));
-  }
-  await record(tx, { action, actorId: actor.id, ...version, reason: content.reason, snapshot: { events } });
-}
+export const OUTDATED = "These findings have changed since you opened the page, so nothing was saved. Reload the page and try again.";
 
 /** Explains why something chosen is not there: unknown here, or only outdated. */
 async function refuse(isKnown: () => Promise<boolean>, chosenIds: readonly string[]): Promise<never> {
@@ -115,20 +71,21 @@ async function refuse(isKnown: () => Promise<boolean>, chosenIds: readonly strin
 export async function answerFindings(db: Db, actor: Actor, versionId: string, input: AnswerInput): Promise<void> {
   const { findingIds, answer, reason } = parseInput(answerInput, input);
   const wanted = [...new Set(findingIds)];
-  await changeFindings(db, actor, versionId, canAnswer, async (tx, id, modelId) => {
-    const current = new Map((await readFindings(tx, id, true)).map((finding) => [finding.row.id, finding]));
+  await changeFindings(db, actor, versionId, canAnswer, async (tx, target) => {
+    const current = new Map((await readFindings(tx, target.versionId, true)).map((finding) => [finding.row.id, finding]));
     const chosen = wanted.flatMap((findingId) => current.get(findingId) ?? []);
     if (chosen.length < wanted.length) {
       await refuse(async () => {
         const [{ total }] = await tx
           .select({ total: count() })
           .from(findings)
-          .where(and(eq(findings.versionId, id), inArray(findings.id, wanted)));
+          .where(and(eq(findings.versionId, target.versionId), inArray(findings.id, wanted)));
         return total === wanted.length;
       }, wanted);
     }
     if (chosen.some(({ row }) => !row.isReported)) throw new StaleEdit(OUTDATED);
-    await addEvents(tx, { versionId: id, modelId }, "answer_findings", actor, chosen, { kind: "answer", answer, reason });
+    const events = chosen.map((finding) => ({ finding, kind: "answer" as const, answer, reason }));
+    await addEvents(tx, target, "answer_findings", actor, events, reason);
   });
 }
 
@@ -136,9 +93,9 @@ export async function answerFindings(db: Db, actor: Actor, versionId: string, in
 export async function decideOnAnswers(db: Db, actor: Actor, versionId: string, input: DecisionInput): Promise<void> {
   const { answerIds: chosenIds, decision, reason } = parseInput(decisionInput, input);
   const wanted = [...new Set(chosenIds)];
-  await changeFindings(db, actor, versionId, canConfirm, async (tx, id, modelId) => {
+  await changeFindings(db, actor, versionId, canConfirm, async (tx, target) => {
     const waiting = new Map(
-      (await readFindings(tx, id, true)).flatMap((finding) => {
+      (await readFindings(tx, target.versionId, true)).flatMap((finding) => {
         const { status, latestAnswerId } = stateOf(factsFrom(finding.row), finding.events);
         return status === "waiting" && latestAnswerId ? [[latestAnswerId, finding] as const] : [];
       }),
@@ -150,12 +107,18 @@ export async function decideOnAnswers(db: Db, actor: Actor, versionId: string, i
           .select({ total: count() })
           .from(findingEvents)
           .innerJoin(findings, eq(findings.id, findingEvents.findingId))
-          .where(and(eq(findings.versionId, id), inArray(findingEvents.id, wanted)));
+          .where(and(eq(findings.versionId, target.versionId), inArray(findingEvents.id, wanted)));
         return total === wanted.length;
       }, wanted);
     }
     const action = decision === "confirm" ? "confirm_answers" : "refuse_answers";
-    const event = { kind: decision, answer: null, reason: reason || null };
-    await addEvents(tx, { versionId: id, modelId }, action, actor, chosen, event);
+    const events = chosen.map((finding) => ({ finding, kind: decision, answer: null, reason: reason || null }));
+    await addEvents(tx, target, action, actor, events, reason || null);
   });
+}
+
+/** Adds a problem of the model itself, which no source knows. It cannot be edited or deleted afterwards. */
+export async function addFinding(db: Db, actor: Actor, versionId: string, input: NewFinding): Promise<void> {
+  const problem = parseInput(problemInput, input);
+  await changeFindings(db, actor, versionId, canReport, (tx, target) => insertManual(tx, target, actor, [problem]));
 }

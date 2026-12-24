@@ -7,7 +7,7 @@ import type { Actor } from "@/domain/lifecycle";
 import { differences, stateAfter, type VersionState } from "@/domain/version-state";
 import { checkAnchors, readAnchors, type AnchoredEntry } from "./anchors";
 import { listHashes } from "./component-rows";
-import { eventHashesOf, findingDifferences, type RecordedEvents } from "./finding-integrity";
+import { findingDifferences, withEntry, type RecordedFindings } from "./finding-integrity";
 import { contentOf } from "./history";
 import { listVersions, type VersionDetail } from "./registry";
 import { recordOf } from "./snapshot";
@@ -49,7 +49,7 @@ function compareSaved({ seq, hash }: ChainPosition, current: string | undefined)
 async function checkVersions(
   db: DbOrTx,
   states: ReadonlyMap<string, VersionState>,
-  events: RecordedEvents,
+  findings: RecordedFindings,
   batchSize: number,
 ): Promise<string[]> {
   const problems: string[] = [];
@@ -58,7 +58,7 @@ async function checkVersions(
     const versions: VersionDetail[] = await listVersions(db, afterId, batchSize);
     const ids = versions.map(({ id }) => id);
     const hashes = await listHashes(db, ids);
-    const wrongFindings = await findingDifferences(db, ids, events);
+    const wrongFindings = await findingDifferences(db, ids, findings);
     problems.push(
       ...versions.flatMap((version) =>
         compare(version, states.get(version.id), hashes.get(version.id) ?? null, wrongFindings.get(version.id) ?? []),
@@ -77,7 +77,7 @@ export async function verifyHistory(
   return db.transaction(
     async (tx) => {
       const states = new Map<string, VersionState>();
-      const events = new Map<string, string[]>();
+      const findings = new Map<string, ReturnType<typeof withEntry>>();
       const problems: string[] = [];
       const anchors = await readAnchors(tx);
       const wanted = new Set([...anchors.map((anchor) => anchor.seq), ...(saved ? [saved.seq] : [])]);
@@ -100,8 +100,7 @@ export async function verifyHistory(
           if (entry.versionId) {
             const content = contentOf(entry);
             states.set(entry.versionId, stateAfter(states.get(entry.versionId), content));
-            const hashes = eventHashesOf(content);
-            if (hashes.length > 0) events.set(entry.versionId, [...(events.get(entry.versionId) ?? []), ...hashes]);
+            findings.set(entry.versionId, withEntry(findings.get(entry.versionId), content));
           }
         }
         entries += batch.length;
@@ -109,7 +108,7 @@ export async function verifyHistory(
         if (batch.length < batchSize) break;
       }
       problems.push(
-        ...(await checkVersions(tx, states, events, batchSize)),
+        ...(await checkVersions(tx, states, findings, batchSize)),
         ...(await checkAnchors(anchors, found, timestampSigners)),
         ...(saved ? compareSaved(saved, found.get(saved.seq)?.hash) : []),
       );

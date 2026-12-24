@@ -77,6 +77,7 @@ const FINDING_ACTIONS: readonly string[] = [
   "answer_findings",
   "confirm_answers",
   "refuse_answers",
+  "add_finding",
 ];
 
 const statusBefore = (action: string): string | null => (action === "edit" ? DRAFT : (stepOf(action)?.from ?? null));

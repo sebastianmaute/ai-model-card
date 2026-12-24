@@ -1,0 +1,100 @@
+import { randomUUID } from "node:crypto";
+import { eq, inArray } from "drizzle-orm";
+import type { Db, Tx } from "@/db/client";
+import { findingEvents, findings, modelVersions, type AddedFinding, type HistoryAction } from "@/db/schema";
+import { InvalidTransition, PermissionDenied } from "@/domain/errors";
+import type { Actor, VersionFacts } from "@/domain/lifecycle";
+import { isOpenForAnswers, stateOf, type FindingEvent, type FindingStatus } from "@/domain/vulnerabilities/finding";
+import { factsFrom, type FindingWithEvents, type StoredFinding } from "./finding-rows";
+import { record } from "./history";
+import { parseId } from "./input";
+import { factsOf, getVersion, type VersionDetail } from "./registry";
+
+/** The version that findings are changed for. */
+type Target = Readonly<{ versionId: string; modelId: string }>;
+
+const nameOf = (row: StoredFinding): string =>
+  row.componentName === null ? row.title : `${row.vulnerabilityId} in ${row.componentName} ${row.componentVersion}`;
+
+/** Locks the version, so that a check and other answers wait until this is saved. */
+export async function changeFindings(
+  db: Db,
+  actor: Actor,
+  versionId: string,
+  isAllowed: (actor: Actor, facts: VersionFacts) => boolean,
+  change: (tx: Tx, target: Target, version: VersionDetail) => Promise<void>,
+): Promise<void> {
+  const id = parseId(versionId);
+  await db.transaction(async (tx) => {
+    await tx.select({ id: modelVersions.id }).from(modelVersions).where(eq(modelVersions.id, id)).for("no key update");
+    const version = await getVersion(tx, id);
+    const facts = await factsOf(tx, id);
+    if (!isOpenForAnswers(facts.status)) throw new InvalidTransition();
+    if (!isAllowed(actor, facts)) throw new PermissionDenied();
+    await change(tx, { versionId: id, modelId: version.model.id }, version);
+  });
+}
+
+export type NewEvent = Readonly<{ finding: FindingWithEvents }> & Pick<FindingEvent, "kind" | "answer" | "reason">;
+
+/** Later than everything that already counts, so that the order is never a tie. */
+function timeAfter({ row, events }: FindingWithEvents, now: Date): Date {
+  const earlier = [row.answersCountFrom?.getTime() ?? 0, ...events.map(({ at }) => Date.parse(at))];
+  return new Date(Math.max(now.getTime(), ...earlier.map((time) => time + 1)));
+}
+
+/** Saves one event for each of several findings, with one history entry for all of them. */
+export async function addEvents(
+  tx: Tx,
+  target: Target,
+  action: HistoryAction,
+  actor: Actor,
+  chosen: readonly NewEvent[],
+  reason: string | null,
+): Promise<void> {
+  const now = new Date();
+  const added = chosen.map(({ finding, ...content }) => {
+    const { id: findingId, severity, isExploited } = finding.row;
+    const at = timeAfter(finding, now);
+    const event = { id: randomUUID(), findingId, ...content, actorId: actor.id, severity, isExploited };
+    return { finding, row: { ...event, at }, event: { ...event, at: at.toISOString() } };
+  });
+  await tx.insert(findingEvents).values(added.map(({ row }) => row));
+  const byStatus = Map.groupBy(
+    added,
+    ({ finding, event }): FindingStatus => stateOf(factsFrom(finding.row), [...finding.events, event]).status,
+  );
+  for (const [status, group] of byStatus) {
+    await tx.update(findings).set({ status }).where(inArray(findings.id, group.map(({ event }) => event.findingId)));
+  }
+  const events = added.map(({ finding, event }) => ({ ...event, about: nameOf(finding.row) }));
+  await record(tx, { action, actorId: actor.id, ...target, reason, snapshot: { events } });
+}
+
+/** Saves findings that a person describes. */
+export async function insertManual(
+  tx: Tx,
+  target: Target,
+  actor: Actor,
+  problems: readonly Omit<AddedFinding, "id">[],
+): Promise<void> {
+  const firstSeenAt = new Date();
+  const added = problems.map(({ title, description, severity, url }) => ({
+    id: randomUUID(),
+    title,
+    description,
+    severity,
+    url,
+  }));
+  await tx.insert(findings).values(
+    added.map((problem) => ({
+      ...problem,
+      versionId: target.versionId,
+      kind: "manual" as const,
+      reporterId: actor.id,
+      firstSeenAt,
+      status: "open" as const,
+    })),
+  );
+  await record(tx, { action: "add_finding", actorId: actor.id, ...target, snapshot: { added } });
+}
