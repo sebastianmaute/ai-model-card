@@ -53,20 +53,26 @@ const attestationsIn = (node: OtsNode, message: Buffer): Found[] => [
   ...node.steps.flatMap((step) => attestationsIn(step.next, applyStep(step, message))),
 ];
 
-/** Checks that a stored `.ots` file belongs to this text, and returns where the hash is recorded. */
-export function readOts(proof: Buffer, text: string): OtsProof {
-  const { digest, tree } = openProof(proof, text);
-  const found = attestationsIn(tree, digest);
+function recordsIn(tree: OtsNode, message: Buffer): OtsProof {
+  const found = attestationsIn(tree, message);
   return {
     blocks: found
       .filter(({ attestation }) => attestation.tag === BITCOIN)
-      .map(({ attestation, message }) => ({
+      .map(({ attestation, message: root }) => ({
         height: new ByteReader(attestation.payload).number(),
         // Bitcoin shows hashes with the bytes in reverse order.
-        merkleRoot: Buffer.from(message.toReversed()).toString("hex"),
+        merkleRoot: Buffer.from(root.toReversed()).toString("hex"),
       })),
     pending: found.filter(({ attestation }) => attestation.tag === PENDING).map(({ attestation }) => calendarOf(attestation)),
   };
+}
+
+const isEmpty = ({ blocks, pending }: OtsProof): boolean => blocks.length + pending.length === 0;
+
+/** Checks that a stored `.ots` file belongs to this text, and returns where the hash is recorded. */
+export function readOts(proof: Buffer, text: string): OtsProof {
+  const { digest, tree } = openProof(proof, text);
+  return recordsIn(tree, digest);
 }
 
 const merged = (trees: readonly OtsNode[]): OtsNode => ({
@@ -91,8 +97,7 @@ export async function requestOts(text: string, calendars: readonly string[]): Pr
       if (!answer) throw new ProofError("The calendar address does not exist.");
       const tree = parseTree(answer);
       // Stored proofs cannot be replaced, so one bad calendar must not spoil those of the others.
-      const { blocks, pending } = readOts(proofOf([tree]), text);
-      if (blocks.length + pending.length === 0) throw new ProofError("The calendar promised nothing.");
+      if (isEmpty(readOts(proofOf([tree]), text))) throw new ProofError("The calendar promised nothing.");
       return tree;
     }),
   );
@@ -103,38 +108,50 @@ export async function requestOts(text: string, calendars: readonly string[]): Pr
 
 type TrustCheck = (calendar: string) => boolean;
 
-/** What the calendar added since, or null if there is nothing yet. */
-async function completion(attestation: Attestation, message: Buffer, isTrusted: TrustCheck): Promise<OtsNode | null> {
+type Answers = ReadonlyMap<Attestation, OtsNode>;
+
+/** The same tree with what calendars added since in place of their promises. */
+const completed = (node: OtsNode, answers: Answers): OtsNode =>
+  merged([
+    ...node.attestations.map((attestation) => answers.get(attestation) ?? { attestations: [attestation], steps: [] }),
+    { attestations: [], steps: node.steps.map((step) => ({ ...step, next: completed(step.next, answers) })) },
+  ]);
+
+/** What the calendar added since, or null if there is nothing usable yet. */
+async function completion(
+  { attestation, message }: Found,
+  isTrusted: TrustCheck,
+  check: (answers: Answers) => void,
+): Promise<OtsNode | null> {
   if (attestation.tag !== PENDING) return null;
   const calendar = calendarOf(attestation);
   // The address comes from the proof, so it could point anywhere.
   if (!isTrusted(calendar)) return null;
   try {
     const answer = await fetchProof(`${calendar}/timestamp/${message.toString("hex")}`, { headers: ACCEPT });
-    return answer && parseTree(answer);
+    if (!answer) return null;
+    const tree = parseTree(answer);
+    if (isEmpty(recordsIn(tree, message))) return null;
+    check(new Map([[attestation, tree]]));
+    return tree;
   } catch (error) {
-    // One calendar that is down must not stop the others. The next run asks again.
+    // One calendar that is down or gives bad answers must not stop the others. The next run asks again.
     if (error instanceof ProofError) return null;
     throw error;
   }
 }
 
-async function completed(node: OtsNode, message: Buffer, isTrusted: TrustCheck): Promise<OtsNode> {
-  const own = await Promise.all(
-    node.attestations.map(
-      async (attestation) =>
-        (await completion(attestation, message, isTrusted)) ?? { attestations: [attestation], steps: [] },
-    ),
-  );
-  const steps = await Promise.all(
-    node.steps.map(async (step) => ({ ...step, next: await completed(step.next, applyStep(step, message), isTrusted) })),
-  );
-  return merged([...own, { attestations: [], steps }]);
-}
-
 /** Returns the proof with its Bitcoin block, or null as long as no calendar has one. */
 export async function upgradeOts(proof: Buffer, text: string, isTrusted: TrustCheck): Promise<Buffer | null> {
   const { digest, tree } = openProof(proof, text);
-  const upgraded = writeProof(digest, await completed(tree, digest, isTrusted));
+  const proofWith = (answers: Answers): Buffer => writeProof(digest, completed(tree, answers));
+  const answers = await Promise.all(
+    attestationsIn(tree, digest).map(async (found) => {
+      // Reading the whole proof with this answer also notices paths that are too deep only in total.
+      const added = await completion(found, isTrusted, (answer) => readOts(proofWith(answer), text));
+      return added ? ([[found.attestation, added]] as const) : [];
+    }),
+  );
+  const upgraded = proofWith(new Map(answers.flat()));
   return readOts(upgraded, text).blocks.length > 0 ? upgraded : null;
 }

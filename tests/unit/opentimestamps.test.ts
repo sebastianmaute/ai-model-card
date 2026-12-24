@@ -79,14 +79,38 @@ test("wrong and damaged proofs are refused", () => {
 
 const PENDING_TAG = Buffer.from("83dfe30d2ef90c8e", "hex");
 
-test.each([
+const BAD_ANSWERS: [string, Buffer][] = [
   ["a promise that cannot be read", Buffer.concat([Buffer.from([0]), PENDING_TAG, Buffer.from([1, 4])])],
   ["no promise at all", Buffer.concat([Buffer.from([0]), Buffer.alloc(8, 1), Buffer.from([1, 4])])],
   ["a path that is too deep", Buffer.concat([Buffer.alloc(255, 0x08), Buffer.from([0]), PENDING_TAG, Buffer.from([2, 1, 0x61])])],
-])("one bad calendar does not spoil the proof: %s", async (_name, body) => {
+];
+
+test.each(BAD_ANSWERS)("one bad calendar does not spoil the proof: %s", async (_name, body) => {
   const calendar = await startCalendar();
   const bad = await startServer(() => ({ body }));
   const proof = await requestOts(HASH, [bad.url, calendar.url]);
   expect(readOts(proof, HASH).pending).toEqual([calendar.url]);
   await expect(requestOts(HASH, [bad.url])).rejects.toThrow(ProofError);
+});
+
+test.each(BAD_ANSWERS)("one bad calendar does not hold up the finished proof of another: %s", async (_name, body) => {
+  const good = await startCalendar();
+  const promise = await startCalendar();
+  let isBad = false;
+  // Promises like any other calendar, but gives a bad answer when it is asked for the rest.
+  const bad = await startServer(async ({ method, path, body: sent }) => {
+    if (isBad) return { body };
+    const answer = await fetch(`${promise.url}${path}`, { method, body: new Uint8Array(sent) });
+    const bytes = Buffer.from(await answer.arrayBuffer()).toString("latin1");
+    // Both addresses have the same length, because both ports have five digits.
+    return { body: Buffer.from(bytes.replace(promise.url, bad.url), "latin1") };
+  });
+  const proof = await requestOts(HASH, [bad.url, good.url]);
+  isBad = true;
+  expect(await upgradeOts(proof, HASH, trustAll)).toBeNull();
+
+  good.confirm();
+  const upgraded = await upgradeOts(proof, HASH, trustAll);
+  // The other promise stays, so that the calendar can still keep it.
+  expect(readOts(upgraded!, HASH)).toMatchObject({ blocks: [{ height: BLOCK_HEIGHT }], pending: [bad.url] });
 });
