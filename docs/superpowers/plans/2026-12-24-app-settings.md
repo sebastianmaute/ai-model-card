@@ -93,7 +93,7 @@
 
 - [ ] **Step 2: Run them.** `pnpm test:int timestamp-settings`. Expected: FAIL, module missing.
 
-- [ ] **Step 3: Implement.** The content for a test is `randomBytes(32)`. A `ProofError` becomes a `ValidationFailed` with its message. Requests happen before the transaction, never inside it. If `fetchBytes` follows redirects today, a redirect must be refused here without changing other callers.
+- [ ] **Step 3: Implement.** The content for a test is `randomBytes(32)`. A `ProofError` becomes a `ValidationFailed` with its message. Requests happen before the transaction, never inside it. `fetchBytes` already refuses redirects, slow answers and answers over 1 MB.
 
 - [ ] **Step 4: Run them again,** then `pnpm check`. Expected: PASS, exit 0.
 
