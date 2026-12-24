@@ -35,6 +35,7 @@ export type HistoryAction =
   | Action
   | "create"
   | "edit"
+  | "export_evidence"
   | "create_user"
   | "update_user"
   | "reset_password"

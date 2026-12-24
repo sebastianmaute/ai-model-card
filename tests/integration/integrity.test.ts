@@ -3,34 +3,11 @@ import { expect, test } from "vitest";
 import { historyEntries, models } from "@/db/schema";
 import { GENESIS_HASH } from "@/domain/chain";
 import { PermissionDenied } from "@/domain/errors";
-import type { Actor } from "@/domain/lifecycle";
 import { integrityReport, verifyHistory } from "@/services/integrity";
 import { createVersion, getVersion } from "@/services/registry";
 import { createUser, setPassword, updateUser } from "@/services/users";
-import { approve, reject, reopen, retire, submit, withdraw } from "@/services/workflow";
-import { db, makeDraft, makeUser, ownerPool } from "./helpers";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const day = (offset: number) => new Date(Date.now() + offset * DAY_MS).toISOString().slice(0, 10);
-
-async function submitDraft(owner: Actor, versionId: string): Promise<void> {
-  await submit(db, owner, versionId, { expectedRevision: (await getVersion(db, versionId)).revision });
-}
-
-async function makeApproved(): Promise<{ owner: Actor; approver: Actor; versionId: string }> {
-  const owner = await makeUser("model_owner");
-  const approver = await makeUser("approver");
-  const versionId = await makeDraft(owner);
-  await submitDraft(owner, versionId);
-  const { revision } = await getVersion(db, versionId);
-  await approve(db, approver, versionId, {
-    expiresOn: day(30),
-    conditions: "internal only",
-    today: day(0),
-    expectedRevision: revision,
-  });
-  return { owner, approver, versionId };
-}
+import { reject, reopen, retire, withdraw } from "@/services/workflow";
+import { db, makeApproved, makeDraft, makeUser, ownerPool, submitDraft } from "./helpers";
 
 /** What someone with full access to the database could do. */
 const tamper = (statement: string) =>

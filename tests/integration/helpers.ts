@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { users } from "@/db/auth-schema";
 import { createDb, getDb } from "@/db/client";
 import type { Actor, Role } from "@/domain/lifecycle";
-import { createModel, saveCard } from "@/services/registry";
+import { createModel, getVersion, saveCard } from "@/services/registry";
+import { approve, submit } from "@/services/workflow";
 import { FULL_CARD } from "../full-card";
 import { requireSetting } from "./databases";
 
@@ -61,4 +62,27 @@ export async function makeDraft(owner: Actor): Promise<string> {
   });
   await saveCard(db, owner, versionId, { card: FULL_CARD, risk: "low", expectedRevision: 1 });
   return versionId;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const day = (offset: number) => new Date(Date.now() + offset * DAY_MS).toISOString().slice(0, 10);
+
+export async function submitDraft(owner: Actor, versionId: string): Promise<void> {
+  await submit(db, owner, versionId, { expectedRevision: (await getVersion(db, versionId)).revision });
+}
+
+/** A version that went through the whole process, valid for 30 days. */
+export async function makeApproved(): Promise<{ owner: Actor; approver: Actor; versionId: string }> {
+  const owner = await makeUser("model_owner");
+  const approver = await makeUser("approver");
+  const versionId = await makeDraft(owner);
+  await submitDraft(owner, versionId);
+  const { revision } = await getVersion(db, versionId);
+  await approve(db, approver, versionId, {
+    expiresOn: day(30),
+    conditions: "internal only",
+    today: day(0),
+    expectedRevision: revision,
+  });
+  return { owner, approver, versionId };
 }

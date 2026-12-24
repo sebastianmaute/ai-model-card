@@ -1,4 +1,6 @@
-import { existsSync } from "node:fs";
+import { generateKeyPairSync } from "node:crypto";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { E2E_DATABASE, requireSetting, withDatabase } from "./tests/integration/databases";
 
@@ -7,6 +9,14 @@ if (existsSync(".env")) process.loadEnvFile(".env");
 // `localhost`, not 127.0.0.1: cookies and the login's origin check depend on the name.
 const PORT = 3100;
 const baseURL = `http://localhost:${PORT}`;
+
+// Git ignores this folder. The key is only for tests.
+const keyFile = resolve("tests/e2e/.auth/evidence-key.pem");
+if (!existsSync(keyFile)) {
+  mkdirSync("tests/e2e/.auth", { recursive: true });
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  writeFileSync(keyFile, privateKey.export({ type: "pkcs8", format: "pem" }));
+}
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -28,6 +38,7 @@ export default defineConfig({
       BETTER_AUTH_SECRET: "only-for-tests-only-for-tests-only-for-tests",
       BETTER_AUTH_URL: baseURL,
       TRUSTED_PROXIES: "",
+      EVIDENCE_KEY_FILE: keyFile,
     },
   },
 });

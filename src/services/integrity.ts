@@ -1,102 +1,24 @@
 import { asc, gt } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/db/client";
-import { historyEntries, type CardSnapshot, type HistoryAction } from "@/db/schema";
-import { GENESIS_HASH, canonicalJson, contentHash, findBreaks, sha256 } from "@/domain/chain";
+import { historyEntries } from "@/db/schema";
+import { GENESIS_HASH, contentHash, findBreaks } from "@/domain/chain";
 import { PermissionDenied } from "@/domain/errors";
-import type { Actor, StoredStatus } from "@/domain/lifecycle";
+import type { Actor } from "@/domain/lifecycle";
+import { differences, stateAfter, type VersionState } from "@/domain/version-state";
 import { checkAnchors, readAnchors } from "./anchors";
 import { contentOf } from "./history";
 import { listVersions, type VersionDetail } from "./registry";
-import { snapshotOf } from "./snapshot";
+import { recordOf } from "./snapshot";
 
 /** Entries can be large, so they are read in parts. */
 const BATCH_SIZE = 200;
 
 export type IntegrityReport = Readonly<{ entries: number; headHash: string; problems: readonly string[] }>;
 
-type Entry = typeof historyEntries.$inferSelect;
-
-/** What the history says about a version. */
-type VersionState = Readonly<{
-  status: StoredStatus;
-  submitter: string | null;
-  /** A hash of the last snapshot. Empty while it is a draft, because drafts change freely. */
-  card: string | null;
-  approver: string | null;
-  approvalTime: string | null;
-  expiryDate: string | null;
-  conditions: string | null;
-}>;
-
-const NEW_VERSION: VersionState = {
-  status: "draft",
-  submitter: null,
-  card: null,
-  approver: null,
-  approvalTime: null,
-  expiryDate: null,
-  conditions: null,
-};
-
-const FIELD_NAMES: Readonly<Record<keyof VersionState, string>> = {
-  status: "status",
-  submitter: "submitter",
-  card: "card",
-  approver: "approver",
-  approvalTime: "approval time",
-  expiryDate: "expiry date",
-  conditions: "conditions",
-};
-
-const STATUS_AFTER: Readonly<Partial<Record<HistoryAction, StoredStatus>>> = {
-  create: "draft",
-  submit: "in_review",
-  withdraw: "draft",
-  approve: "approved",
-  reject: "rejected",
-  reopen: "draft",
-  retire: "retired",
-};
-
-const cardHash = (snapshot: CardSnapshot): string => sha256(canonicalJson(snapshot));
-
-function stateAfter(state: VersionState, entry: Entry): VersionState {
-  const status = STATUS_AFTER[entry.action] ?? state.status;
-  const moved = { ...state, status, card: status === "draft" ? null : state.card };
-  if (entry.action !== "submit" && entry.action !== "approve") return moved;
-
-  // Entries about versions only ever hold card snapshots.
-  const { approval, ...card } = entry.snapshot as CardSnapshot;
-  if (entry.action === "submit") return { ...moved, submitter: entry.actorId, card: cardHash(card) };
-  return {
-    ...moved,
-    card: cardHash(card),
-    approver: entry.actorId,
-    approvalTime: approval?.approvedAt ?? null,
-    expiryDate: approval?.expiresOn ?? null,
-    conditions: entry.conditions,
-  };
-}
-
-const storedState = (version: VersionDetail): VersionState => ({
-  status: version.status,
-  submitter: version.submitterId,
-  card: version.status === "draft" ? null : cardHash(snapshotOf(version)),
-  approver: version.approverId,
-  approvalTime: version.approvedAt?.toISOString() ?? null,
-  expiryDate: version.expiresOn,
-  conditions: version.conditions,
-});
-
 function compare(version: VersionDetail, expected: VersionState | undefined): string | null {
   if (!expected) return `Version ${version.id} has no history.`;
-  const stored = storedState(version);
-  const differences = (Object.keys(FIELD_NAMES) as (keyof VersionState)[])
-    .filter((key) => stored[key] !== expected[key])
-    .map((key) => FIELD_NAMES[key]);
-  return differences.length > 0
-    ? `Version ${version.id} does not match its history: ${differences.join(", ")}.`
-    : null;
+  const wrong = differences(recordOf(version), expected);
+  return wrong.length > 0 ? `Version ${version.id} does not match its history: ${wrong.join(", ")}.` : null;
 }
 
 async function checkVersions(
@@ -137,7 +59,7 @@ export async function verifyHistory(db: Db, batchSize = BATCH_SIZE): Promise<Int
         for (const entry of batch) {
           if (anchored.has(entry.seq)) anchoredHashes.set(entry.seq, entry.hash);
           if (entry.versionId) {
-            states.set(entry.versionId, stateAfter(states.get(entry.versionId) ?? NEW_VERSION, entry));
+            states.set(entry.versionId, stateAfter(states.get(entry.versionId), contentOf(entry)));
           }
         }
         entries += batch.length;

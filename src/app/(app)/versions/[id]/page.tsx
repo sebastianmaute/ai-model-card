@@ -12,6 +12,7 @@ import type { Details } from "@/domain/details";
 import { ACTIONS, can, canManage, effectiveStatus, type Status } from "@/domain/lifecycle";
 import { EXPORT_FORMATS } from "@/exports/formats";
 import { requireActor } from "@/lib/actor";
+import { evidenceKey } from "@/lib/evidence-key";
 import { formatDate, formatDateTime, todayUtc } from "@/lib/dates";
 import { detailRows } from "@/lib/detail-rows";
 import { ORIGIN_LABELS, RISK_LABELS } from "@/lib/labels";
@@ -89,10 +90,10 @@ function UsageNotice({ status, conditions }: { status: Status; conditions: strin
   );
 }
 
-/** Plain links, because these addresses return files and not pages. */
-function Exports({ versionId }: { versionId: string }) {
+/** Plain links and a plain form, because these addresses return files and not pages. */
+function Exports({ versionId, hasEvidence }: { versionId: string; hasEvidence: boolean }) {
   return (
-    <nav aria-label="Export" className="flex flex-wrap gap-4 text-sm">
+    <nav aria-label="Export" className="flex flex-wrap items-center gap-4 text-sm">
       <span className="text-muted-foreground">Export as</span>
       {[...EXPORT_FORMATS].map(([name, { label }]) => (
         <a
@@ -104,6 +105,13 @@ function Exports({ versionId }: { versionId: string }) {
           {label}
         </a>
       ))}
+      {hasEvidence && (
+        <form method="post" action={`/versions/${versionId}/evidence`}>
+          <Button type="submit" variant="outline" size="sm">
+            Evidence package
+          </Button>
+        </form>
+      )}
     </nav>
   );
 }
@@ -139,7 +147,7 @@ export default async function VersionPage({ params }: PageProps<"/versions/[id]"
       </header>
       <UsageNotice status={status} conditions={version.conditions} />
       <Facts version={version} />
-      <Exports versionId={id} />
+      <Exports versionId={id} hasEvidence={evidenceKey() !== null} />
       {isOwnWork && <p>You cannot review this version, because you worked on it or own the model.</p>}
       <WorkflowButtons
         versionId={id}

@@ -1,0 +1,114 @@
+import type { KeyObject } from "node:crypto";
+import { asc, gt, inArray } from "drizzle-orm";
+import { users } from "@/db/auth-schema";
+import type { Db, DbOrTx } from "@/db/client";
+import { historyEntries } from "@/db/schema";
+import { contentHash } from "@/domain/chain";
+import { AppError } from "@/domain/errors";
+import type { Actor } from "@/domain/lifecycle";
+import { cardHash } from "@/domain/version-state";
+import { checkEvidence } from "@/evidence/check";
+import { PREDICATE_TYPE, STATEMENT_TYPE, type Statement } from "@/evidence/format";
+import { publicKeyPem, signStatement } from "@/evidence/signing";
+import { readAnchors } from "./anchors";
+import { contentOf, record } from "./history";
+import { getVersion, type VersionDetail } from "./registry";
+import { recordOf } from "./snapshot";
+
+const BATCH_SIZE = 200;
+
+type Predicate = Statement["predicate"];
+type Entries = Predicate["entries"];
+
+/** Reads everything once: all hashes, but the content only of this version. */
+async function readChain(db: DbOrTx, versionId: string): Promise<{ chain: string[]; entries: Entries }> {
+  const chain: string[] = [];
+  const entries: Entries = [];
+  for (;;) {
+    const batch = await db
+      .select()
+      .from(historyEntries)
+      .where(gt(historyEntries.seq, chain.length))
+      .orderBy(asc(historyEntries.seq))
+      .limit(BATCH_SIZE);
+    for (const entry of batch) {
+      const content = contentOf(entry);
+      chain.push(contentHash(content));
+      if (entry.versionId === versionId) entries.push({ seq: entry.seq, content });
+    }
+    if (batch.length < BATCH_SIZE) return { chain, entries };
+  }
+}
+
+/** For each entry the first proof of each kind that covers it, because that one shows the earliest time. */
+async function readProofs(db: DbOrTx, entries: Entries): Promise<Predicate["proofs"]> {
+  // Later proofs of the same entry and kind are more complete, so they replace earlier ones.
+  const anchors = [
+    ...new Map((await readAnchors(db)).map((anchor) => [`${anchor.method} ${anchor.provider} ${anchor.seq}`, anchor])).values(),
+  ];
+  const kinds = new Set(anchors.map(({ method, provider }) => `${method} ${provider}`));
+  const useful = [...kinds].flatMap((kind) => {
+    const ofKind = anchors.filter(({ method, provider }) => `${method} ${provider}` === kind);
+    return entries.flatMap(({ seq }) => ofKind.find((anchor) => anchor.seq >= seq) ?? []);
+  });
+  return [...new Set(useful)].map(({ seq, hash, method, provider, proof }) => ({ seq, hash, method, provider, proof }));
+}
+
+async function readPeople(db: DbOrTx, version: VersionDetail, entries: Entries): Promise<Predicate["people"]> {
+  const ids = [version.model.ownerId, version.submitterId, version.approverId, ...entries.map((e) => e.content.actorId)];
+  const known = [...new Set(ids.filter((id) => id !== null))];
+  return db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, known)).orderBy(asc(users.id));
+}
+
+async function collect(db: Db, versionId: string, publicKey: string): Promise<Statement> {
+  return db.transaction(
+    async (tx) => {
+      const version = await getVersion(tx, versionId);
+      const { chain, entries } = await readChain(tx, version.id);
+      const stored = recordOf(version);
+      const title = `${version.model.name} ${version.label}`;
+      const { sha256 } = version.details;
+      return {
+        _type: STATEMENT_TYPE,
+        subject: [
+          ...(sha256 ? [{ name: `${title} (model file)`, digest: { sha256 } }] : []),
+          { name: `${title} (card)`, digest: { sha256: cardHash(stored.snapshot) } },
+        ],
+        predicateType: PREDICATE_TYPE,
+        predicate: {
+          issuedAt: new Date().toISOString(),
+          publicKey,
+          version: { id: version.id, ...stored },
+          people: await readPeople(tx, version, entries),
+          chain,
+          entries,
+          proofs: await readProofs(tx, entries),
+        },
+      };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
+
+/** Records the download first, so that the package itself shows who asked for it. */
+export async function createEvidence(
+  db: Db,
+  actor: Actor,
+  versionId: string,
+  key: KeyObject,
+): Promise<{ title: string; content: string }> {
+  const { id, label, model } = await getVersion(db, versionId);
+  await db.transaction((tx) =>
+    record(tx, { action: "export_evidence", actorId: actor.id, modelId: model.id, versionId: id }),
+  );
+  const content = signStatement(await collect(db, id, publicKeyPem(key)), key);
+  // Never sign something that the checking tool would refuse.
+  const problems = (await checkEvidence(JSON.parse(content), {})).filter(({ result }) => result === "failed");
+  if (problems.length > 0) {
+    throw new AppError(
+      `No evidence package can be made. ${problems.map(({ text }) => text).join(" ")} ` +
+        "An admin or approver can find more on the integrity page.",
+    );
+  }
+  return { title: `${model.name} ${label}`, content };
+}

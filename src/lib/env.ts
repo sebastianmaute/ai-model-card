@@ -22,6 +22,7 @@ const schema = z.object({
   TIMESTAMP_URL: z
     .union([z.literal(""), z.url({ protocol: /^https?$/ })], "must be the web address of an RFC 3161 service")
     .default(""),
+  EVIDENCE_KEY_FILE: z.string().default(""),
   BLOCKCHAIN_ANCHORING: z.enum(["off", "opentimestamps"], 'must be "off" or "opentimestamps"').default("off"),
 });
 

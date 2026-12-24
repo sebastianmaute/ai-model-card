@@ -16,6 +16,8 @@
     "create-admin": "tsx --env-file=.env scripts/create-admin.ts",
     "verify-history": "tsx --env-file=.env scripts/verify-history.ts",
     "anchor-history": "tsx --env-file=.env scripts/anchor-history.ts",
+    "create-signing-key": "tsx --env-file=.env scripts/create-signing-key.ts",
+    "build:tool": "node tools/build.mjs",
     "test:e2e": "next build && playwright test"
   },
   "dependencies": {
@@ -54,6 +56,7 @@
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "drizzle-kit": "^0.31.11",
+    "esbuild": "0.28.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "shadcn": "^4.24.1",

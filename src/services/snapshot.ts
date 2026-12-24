@@ -1,4 +1,5 @@
 import type { CardSnapshot } from "@/db/schema";
+import type { VersionRecord } from "@/domain/version-state";
 import type { VersionDetail } from "./registry";
 
 /** Everything a reviewer sees, so that history proves what a decision was about. */
@@ -12,3 +13,13 @@ export function snapshotOf(version: VersionDetail): CardSnapshot {
     model: { name, origin, provider, ownerId },
   };
 }
+
+export const recordOf = (version: VersionDetail): VersionRecord & { snapshot: CardSnapshot } => ({
+  status: version.status,
+  submitterId: version.submitterId,
+  approverId: version.approverId,
+  approvedAt: version.approvedAt?.toISOString() ?? null,
+  expiresOn: version.expiresOn,
+  conditions: version.conditions,
+  snapshot: snapshotOf(version),
+});

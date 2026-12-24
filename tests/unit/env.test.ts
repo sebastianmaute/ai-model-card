@@ -22,6 +22,7 @@ test("a complete environment is accepted", () =>
     TRUSTED_PROXIES: [],
     TIMESTAMP_URL: "",
     BLOCKCHAIN_ANCHORING: "off",
+    EVIDENCE_KEY_FILE: "",
   }));
 
 test.each([

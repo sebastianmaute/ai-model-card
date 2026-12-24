@@ -33,6 +33,7 @@ export const HISTORY_LABELS: Readonly<Record<HistoryAction, string>> = {
   reject: "Rejected",
   reopen: "Reopened",
   retire: "Retired",
+  export_evidence: "Evidence package downloaded",
   create_user: "Account created",
   update_user: "Account changed",
   reset_password: "Password set by an admin",
