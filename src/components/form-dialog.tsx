@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { FormError, useAction } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,7 +23,9 @@ type FormDialogProps = Readonly<{
   children: (fields: Readonly<Record<string, string>>) => ReactNode;
 }>;
 
-function DialogForm({ description, submitLabel, action, children, onDone }: FormDialogProps & { onDone: () => void }) {
+type DialogFormProps = FormDialogProps & Readonly<{ onInput: () => void; onDone: () => void }>;
+
+function DialogForm({ description, submitLabel, action, children, onInput, onDone }: DialogFormProps) {
   const { run, isPending, failure, fields } = useAction();
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -33,7 +35,7 @@ function DialogForm({ description, submitLabel, action, children, onDone }: Form
   }
 
   return (
-    <form method="post" onSubmit={submit} noValidate className="flex flex-col gap-4">
+    <form method="post" onSubmit={submit} onInput={onInput} noValidate className="flex flex-col gap-4">
       <DialogDescription>{description}</DialogDescription>
       <FormError failure={failure} />
       {children(fields)}
@@ -49,14 +51,31 @@ function DialogForm({ description, submitLabel, action, children, onDone }: Form
 /** A button that opens a form. The form closes when its action succeeds, and is empty when opened again. */
 export function FormDialog(props: FormDialogProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const hasInput = useRef(false);
+
+  function open(next: boolean) {
+    hasInput.current = false;
+    setIsOpen(next);
+  }
   return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
+    <Dialog open={isOpen} onOpenChange={open}>
       <DialogTrigger asChild>{props.trigger}</DialogTrigger>
-      <DialogContent>
+      <DialogContent
+        // A click beside the dialog must not throw away what someone typed.
+        onInteractOutside={(event) => {
+          if (hasInput.current) event.preventDefault();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{props.title}</DialogTitle>
         </DialogHeader>
-        <DialogForm {...props} onDone={() => setIsOpen(false)} />
+        <DialogForm
+          {...props}
+          onInput={() => {
+            hasInput.current = true;
+          }}
+          onDone={() => open(false)}
+        />
       </DialogContent>
     </Dialog>
   );

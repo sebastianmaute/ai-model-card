@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
 import { loadPage } from "@/lib/load-page";
 
+const UNREACHABLE = "The server could not be reached. Please try again.";
+
 function messageFor(status: number): string {
   if (status === 429) return "Too many attempts. Please wait a minute and try again.";
   // The same text for an unknown email, a wrong password and a deactivated account.
@@ -23,16 +25,15 @@ export function LoginForm() {
     const form = new FormData(event.currentTarget);
     setIsPending(true);
     // Through the browser, because calls made on the server would skip the login limit.
-    const { error } = await authClient.signIn.email({
-      email: String(form.get("email")).trim(),
-      password: String(form.get("password")),
-    });
-    if (error) {
+    const credentials = { email: String(form.get("email")).trim(), password: String(form.get("password")) };
+    try {
+      const { error } = await authClient.signIn.email(credentials);
+      if (!error) return loadPage("/");
       setMessage(messageFor(error.status));
-      setIsPending(false);
-    } else {
-      loadPage("/");
+    } catch {
+      setMessage(UNREACHABLE);
     }
+    setIsPending(false);
   }
 
   return (

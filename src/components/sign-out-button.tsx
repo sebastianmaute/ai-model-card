@@ -9,16 +9,20 @@ export function SignOutButton() {
   const [hasFailed, setHasFailed] = useState(false);
 
   async function signOut() {
-    const { error } = await authClient.signOut();
-    if (error) setHasFailed(true);
-    else loadPage("/login");
+    try {
+      const { error } = await authClient.signOut();
+      if (!error) return loadPage("/login");
+    } catch {
+      // Without a connection, nothing was signed out either.
+    }
+    setHasFailed(true);
   }
 
   return (
     <div className="flex items-center gap-2">
       {hasFailed && (
         <span role="alert" className="text-sm text-destructive">
-          Signing out failed.
+          Signing out failed. You are still signed in.
         </span>
       )}
       <Button variant="outline" size="sm" onClick={signOut}>

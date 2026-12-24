@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { saveCardAction } from "@/app/(app)/versions/[id]/actions";
 import { DetailsFields, readDetails } from "@/components/details-fields";
 import { Field, FormError, SelectField, useAction } from "@/components/form";
+import { useUnsavedChanges } from "@/components/unsaved-changes";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { SECTIONS, type Card, type SectionKey } from "@/domain/card";
@@ -33,6 +34,7 @@ type CardFormProps = Readonly<{
 export function CardForm({ versionId, card, details, risk: savedRisk, revision }: CardFormProps) {
   const router = useRouter();
   const { run, isPending, failure, fields } = useAction();
+  const { markChanged, markSaved } = useUnsavedChanges();
   const [risk, setRisk] = useState<Risk>(savedRisk);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -51,17 +53,29 @@ export function CardForm({ versionId, card, details, risk: savedRisk, revision }
     run(
       () =>
         saveCardAction(versionId, { card: edited, details: readDetails(form), risk, expectedRevision: revision }),
-      () => router.push(`/versions/${versionId}`),
+      () => {
+        markSaved();
+        router.push(`/versions/${versionId}`);
+      },
     );
   }
 
   return (
-    <form method="post" onSubmit={submit} className="flex max-w-3xl flex-col gap-6">
+    <form method="post" onSubmit={submit} onInput={markChanged} className="flex max-w-3xl flex-col gap-6">
       <p className="text-sm text-muted-foreground">
         You can format the text with Markdown. Sections may stay empty until you submit the card for review.
       </p>
       <div className="max-w-xs">
-        <SelectField label="Risk level" value={risk} options={RISK_LABELS} onChange={setRisk} error={fields.risk} />
+        <SelectField
+          label="Risk level"
+          value={risk}
+          options={RISK_LABELS}
+          onChange={(next) => {
+            markChanged();
+            setRisk(next);
+          }}
+          error={fields.risk}
+        />
       </div>
       {SECTIONS.map(({ key, title }) => (
         <Field key={key} label={title} hint={HINTS[key]} error={fields[`card.${key}`]}>
