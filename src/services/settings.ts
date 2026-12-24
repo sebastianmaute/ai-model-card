@@ -34,6 +34,34 @@ export async function storedSettings(db: DbOrTx): Promise<AppSettings> {
   return newest ? settingsOf(newest.snapshot) : NO_SETTINGS;
 }
 
+export type Sourced<T> = Readonly<{ value: T; isFromServer: boolean }>;
+export type EffectiveSettings = Readonly<{
+  timestampUrl: Sourced<string | null>;
+  /** Fingerprints of the only certificates that timestamps may have, or `null` if any may. */
+  signers: Sourced<readonly string[] | null>;
+  /** Empty if they are in a file on the server, which the caller then has to read. */
+  certificates: Sourced<readonly string[]>;
+}>;
+
+/** What is in force: each value from `.env`, or else the one from the app. Nothing else may read these settings. */
+export async function effectiveSettings(db: DbOrTx, server: ServerSettings): Promise<EffectiveSettings> {
+  const { TIMESTAMP_URL: url, TIMESTAMP_CERTIFICATES: signers, EVIDENCE_CERTIFICATE_FILE: file } = server;
+  const stored = await storedSettings(db);
+  const from = <T>(isFromServer: boolean, fromServer: T, fromApp: T): Sourced<T> => ({
+    value: isFromServer ? fromServer : fromApp,
+    isFromServer,
+  });
+  return {
+    timestampUrl: from<string | null>(url !== "", url, stored.timestampUrl),
+    signers: from<readonly string[] | null>(
+      signers.length > 0,
+      signers,
+      stored.trustedSigners?.map(({ fingerprint }) => fingerprint) ?? null,
+    ),
+    certificates: from<readonly string[]>(file !== "", [], stored.certificates),
+  };
+}
+
 export function requireAdmin(actor: Actor): void {
   if (actor.role !== "admin") throw new PermissionDenied();
 }

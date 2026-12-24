@@ -163,6 +163,12 @@ async function signWith(statement: Statement, signer: Signer): Promise<Envelope>
   return { ...envelope, signatures };
 }
 
+/** A package with an expired certificate would be refused by whoever checks it. */
+export function refuseInvalid(certificates: readonly string[]): void {
+  if (certificates.every((certificate) => isValidAt(certificate, new Date()))) return;
+  throw new AppError("The certificate of this registry is not valid at the moment. An administrator has to renew it.");
+}
+
 /** Records the download first, so that the package itself shows who asked for it. */
 export async function createEvidence(
   db: Db,
@@ -170,9 +176,7 @@ export async function createEvidence(
   versionId: string,
   signer: Signer,
 ): Promise<{ title: string; content: string }> {
-  if (signer.certificates.some((certificate) => !isValidAt(certificate, new Date()))) {
-    throw new AppError("The certificate of this registry is not valid at the moment. The administrator of the server has to renew it.");
-  }
+  refuseInvalid(signer.certificates);
   const { id, label, model } = await getVersion(db, versionId);
   await db.transaction((tx) =>
     record(tx, { action: "export_evidence", actorId: actor.id, modelId: model.id, versionId: id }),

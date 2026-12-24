@@ -1,8 +1,9 @@
 import { createDb } from "@/db/client";
 import type { ChainPosition } from "@/domain/chain";
 import { env } from "@/lib/env";
-import { expectedSigners } from "@/services/anchors";
 import { verifyHistory } from "@/services/integrity";
+import { effectiveSettings } from "@/services/settings";
+import { trustText } from "./trust-text";
 
 class UsageError extends Error {}
 
@@ -19,11 +20,13 @@ async function main(): Promise<void> {
   const saved = savedEntry(process.argv.slice(2));
   const { db, pool } = createDb(env().DATABASE_URL);
   try {
+    const { signers } = await effectiveSettings(db, env());
     const { entries, headHash, problems } = await verifyHistory(db, {
-      timestampSigners: expectedSigners(env()),
+      timestampSigners: signers.value,
       saved,
     });
     console.log(`${entries} entries checked. Newest entry: ${entries}:${headHash}`);
+    console.log(trustText(signers));
     for (const problem of problems) console.error(problem);
     console.log(problems.length === 0 ? "No problems were found." : `The history has ${problems.length} problems.`);
     process.exitCode = problems.length === 0 ? 0 : 1;

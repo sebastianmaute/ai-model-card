@@ -7,6 +7,7 @@ import { historyAnchors, historyEntries, type AnchorMethod } from "@/db/schema";
 import { PermissionDenied } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
 import type { Env } from "@/lib/env";
+import { effectiveSettings } from "./settings";
 
 const OPENTIMESTAMPS = "OpenTimestamps";
 const SHOWN_PROOFS = 100;
@@ -20,14 +21,11 @@ export type AnchorSettings = Readonly<{
   blockchain: Readonly<{ calendars: readonly string[]; isTrusted: (calendar: string) => boolean }> | null;
 }>;
 
-/** An empty list on the server means that nothing is set there. */
-export const expectedSigners = ({ TIMESTAMP_CERTIFICATES }: Pick<Env, "TIMESTAMP_CERTIFICATES">): ExpectedSigners =>
-  TIMESTAMP_CERTIFICATES.length > 0 ? TIMESTAMP_CERTIFICATES : null;
-
-export function anchorSettings(env: Env): AnchorSettings {
+export async function anchorSettings(db: DbOrTx, env: Env): Promise<AnchorSettings> {
+  const { timestampUrl, signers } = await effectiveSettings(db, env);
   return {
-    timestampUrl: env.TIMESTAMP_URL || null,
-    timestampSigners: expectedSigners(env),
+    timestampUrl: timestampUrl.value,
+    timestampSigners: signers.value,
     blockchain:
       env.BLOCKCHAIN_ANCHORING === "opentimestamps"
         ? { calendars: PUBLIC_CALENDARS, isTrusted: isPublicCalendar }

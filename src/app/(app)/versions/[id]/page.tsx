@@ -15,7 +15,7 @@ import { ACTIONS, can, canManage, effectiveStatus, type Status } from "@/domain/
 import { findingsMark, isOpen } from "@/domain/vulnerabilities/findings-mark";
 import { EXPORT_FORMATS } from "@/exports/formats";
 import { requireActor } from "@/lib/actor";
-import { evidenceKey } from "@/lib/evidence-key";
+import { evidenceStatus, type EvidenceStatus } from "@/lib/evidence-key";
 import { formatDate, formatDateTime, todayUtc } from "@/lib/dates";
 import { detailRows } from "@/lib/detail-rows";
 import { ORIGIN_LABELS, RISK_LABELS } from "@/lib/labels";
@@ -96,7 +96,7 @@ function UsageNotice({ status, conditions }: { status: Status; conditions: strin
 }
 
 /** Plain links and a plain form, because these addresses return files and not pages. */
-function Exports({ versionId, hasEvidence }: { versionId: string; hasEvidence: boolean }) {
+function Exports({ versionId, evidence }: { versionId: string; evidence: EvidenceStatus }) {
   return (
     <nav aria-label="Export" className="flex flex-wrap items-center gap-4 text-sm">
       <span className="text-muted-foreground">Export as</span>
@@ -110,7 +110,8 @@ function Exports({ versionId, hasEvidence }: { versionId: string; hasEvidence: b
           {label}
         </a>
       ))}
-      {hasEvidence && (
+      {evidence.state === "unusable" && <span>No evidence packages at the moment. {evidence.message}</span>}
+      {evidence.state === "ready" && (
         <form method="post" action={`/versions/${versionId}/evidence`}>
           <Button type="submit" variant="outline" size="sm">
             Evidence package
@@ -124,8 +125,14 @@ function Exports({ versionId, hasEvidence }: { versionId: string; hasEvidence: b
 export default async function VersionPage({ params }: PageProps<"/versions/[id]">) {
   const actor = await requireActor();
   const { id } = await params;
-  const [version, facts, findings, vulnerabilities] = await orNotFound(
-    Promise.all([getVersion(getDb(), id), factsOf(getDb(), id), listFindings(getDb(), id), summaryFor(getDb(), id, summaryOptions())]),
+  const [version, facts, findings, vulnerabilities, evidence] = await orNotFound(
+    Promise.all([
+      getVersion(getDb(), id),
+      factsOf(getDb(), id),
+      listFindings(getDb(), id),
+      summaryFor(getDb(), id, summaryOptions()),
+      evidenceStatus(getDb()),
+    ]),
   );
   const status = effectiveStatus(version.status, version.expiresOn, todayUtc());
   const isEditable = version.status === "draft" && canManage(actor, version.model.ownerId);
@@ -161,7 +168,7 @@ export default async function VersionPage({ params }: PageProps<"/versions/[id]"
       <UsageNotice status={status} conditions={version.conditions} />
       <VulnerabilityNotice summary={vulnerabilities} />
       <Facts version={version} />
-      <Exports versionId={id} hasEvidence={evidenceKey() !== null} />
+      <Exports versionId={id} evidence={evidence} />
       {isOwnWork && <p>You cannot review this version, because you worked on it or own the model.</p>}
       <WorkflowButtons
         versionId={id}

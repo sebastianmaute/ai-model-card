@@ -18,6 +18,10 @@ process.env.DATABASE_URL = withDatabase(requireSetting("DATABASE_URL"), database
 process.env.DATABASE_OWNER_URL = withDatabase(requireSetting("DATABASE_OWNER_URL"), database);
 process.env.BETTER_AUTH_SECRET = "only-for-tests-only-for-tests-only-for-tests";
 process.env.BETTER_AUTH_URL = "http://localhost:3000";
+// A developer's own settings must not change any result.
+for (const name of ["TIMESTAMP_URL", "TIMESTAMP_CERTIFICATES", "EVIDENCE_KEY_FILE", "EVIDENCE_CERTIFICATE_FILE"]) {
+  process.env[name] = "";
+}
 
 const { ownerPool } = await import("./helpers");
 

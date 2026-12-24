@@ -43,6 +43,10 @@ export default defineConfig({
       BETTER_AUTH_URL: baseURL,
       TRUSTED_PROXIES: "",
       EVIDENCE_KEY_FILE: keyFile,
+      // Values from the server would win over what the tests choose in the app.
+      TIMESTAMP_URL: "",
+      TIMESTAMP_CERTIFICATES: "",
+      EVIDENCE_CERTIFICATE_FILE: "",
       // Only changes what the pages say. The web app itself never contacts a source.
       VULNERABILITY_SOURCE: "osv",
     },

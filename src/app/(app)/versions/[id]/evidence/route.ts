@@ -15,13 +15,13 @@ const CONTENT_TYPE = "application/vnd.dsse.envelope.v1+json";
 /** `POST`, because each download adds a history entry. */
 export async function POST(request: Request, { params }: Context): Promise<Response> {
   const actor = await requireActor();
-  const signer = evidenceSigner();
-  if (!signer) notFound();
   // Another website must not be able to add history entries in the user's name.
   if (request.headers.get("origin") !== new URL(env().BETTER_AUTH_URL).origin) {
     return new Response("This request came from another website.", { status: 403 });
   }
   try {
+    const signer = await evidenceSigner(getDb());
+    if (!signer) notFound();
     const { title, content } = await createEvidence(getDb(), actor, (await params).id, signer);
     return new Response(content, { headers: downloadHeaders(title, EXTENSION, CONTENT_TYPE) });
   } catch (error) {

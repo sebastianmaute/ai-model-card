@@ -28,7 +28,7 @@ export class CertificateError extends Error {
 
 const parse = (pem: string): pkijs.Certificate => pkijs.Certificate.fromBER(new Uint8Array(new X509Certificate(pem).raw));
 
-const belongsTo = (pem: string, key: KeyObject): boolean =>
+export const belongsTo = (pem: string, key: KeyObject): boolean =>
   fingerprintOf(new X509Certificate(pem).publicKey) === fingerprintOf(key);
 
 /** The certificates in a PEM file as separate texts. Throws if one is damaged. */

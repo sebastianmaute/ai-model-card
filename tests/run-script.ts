@@ -3,8 +3,14 @@ import { promisify } from "node:util";
 
 export type ScriptOutput = Readonly<{ code: number; output: string }>;
 
-/** Everything that contacts others is off, whatever the .env file of this computer says. */
-const OFFLINE = { TIMESTAMP_URL: "", BLOCKCHAIN_ANCHORING: "off", VULNERABILITY_SOURCE: "off" };
+/** Everything that contacts others is off, and nothing is trusted, whatever the .env file of this computer says. */
+const OFFLINE = {
+  TIMESTAMP_URL: "",
+  TIMESTAMP_CERTIFICATES: "",
+  EVIDENCE_CERTIFICATE_FILE: "",
+  BLOCKCHAIN_ANCHORING: "off",
+  VULNERABILITY_SOURCE: "off",
+};
 
 /** Runs a command of the app like a user would. */
 export async function runScript(

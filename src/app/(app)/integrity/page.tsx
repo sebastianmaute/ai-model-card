@@ -6,8 +6,9 @@ import { requireActor } from "@/lib/actor";
 import { env } from "@/lib/env";
 import { orNotFound } from "@/lib/pages";
 import { formatDateTime } from "@/lib/dates";
-import { expectedSigners, listProofs, type Proof } from "@/services/anchors";
+import { listProofs, type Proof } from "@/services/anchors";
 import { integrityReport } from "@/services/integrity";
+import { effectiveSettings } from "@/services/settings";
 
 export const metadata: Metadata = { title: "Integrity" };
 
@@ -69,7 +70,8 @@ function Proofs({ proofs }: { proofs: readonly Proof[] }) {
 
 export default async function IntegrityPage() {
   const actor = await requireActor();
-  const timestampSigners = expectedSigners(env());
+  const { signers } = await effectiveSettings(getDb(), env());
+  const timestampSigners = signers.value;
   const [{ entries, headHash, problems }, proofs] = await orNotFound(
     Promise.all([integrityReport(getDb(), actor, { timestampSigners }),
       listProofs(getDb(), actor, timestampSigners),
