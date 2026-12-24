@@ -30,6 +30,11 @@ const CREATE: Step = ["create", "owner"];
 const SUBMIT: Step = ["submit", "owner", CARD];
 const APPROVE: Step = ["approve", "approver", APPROVED];
 
+test("checks for vulnerabilities change nothing and need no person", () => {
+  const found: Step = ["check_vulnerabilities", null, { serious: [] }];
+  expect(violationsAfter(CREATE, found, SUBMIT, found, APPROVE, found)).toEqual([]);
+});
+
 test("the normal way breaks no rule", () => {
   expect(violationsAfter(CREATE, ["edit", "editor"], SUBMIT, ["export_evidence", "x"], APPROVE, ["retire", "owner"])).toEqual([]);
   expect(violationsAfter(CREATE, SUBMIT, ["withdraw", "owner"], ["edit", "owner"], SUBMIT, ["reject", "approver"], ["reopen", "owner"], SUBMIT, APPROVE)).toEqual([]);
@@ -45,6 +50,8 @@ test.each<[string, string, Step[]]>([
   ["approval of another card", "not the submitted one", [CREATE, SUBMIT, ["approve", "approver", { ...APPROVED, purpose: "Other" }]]],
   ["approval without review", "not possible", [CREATE, APPROVE]],
   ["edit after submitting", "not possible", [CREATE, SUBMIT, ["edit", "owner"]]],
+  ["check of a rejected version", "not possible", [CREATE, SUBMIT, ["reject", "approver"], ["check_vulnerabilities", null]]],
+  ["check of a retired version", "not possible", [CREATE, SUBMIT, APPROVE, ["retire", "owner"], ["check_vulnerabilities", null]]],
   ["second creation", "not possible", [CREATE, CREATE]],
   ["no creation", "does not start with its creation", [SUBMIT, APPROVE]],
 ])("broken rule is named: %s", (_name, text, steps) => expect(violationsAfter(...steps).join()).toContain(text));

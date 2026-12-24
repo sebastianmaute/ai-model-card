@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { createVersion, getVersion } from "@/services/registry";
 import { changeOwnPassword, createUser, setPassword, updateUser } from "@/services/users";
 import { withdraw } from "@/services/workflow";
+import { makeListed, python, startOsv } from "./finding-helpers";
 import { db, makeDraft, makeUser, ownerPool, submitDraft } from "./helpers";
 
 const HISTORY_LOCK = 4_207_001;
@@ -42,6 +43,12 @@ test("deciding on a version does not block others who write history about it", a
   const versionId = await makeDraft(owner);
   await submitDraft(owner, versionId);
   await expectNoDeadlock(() => withdraw(db, owner, versionId), "model_versions", versionId);
+});
+
+test("a check for vulnerabilities does not block others who write history about the version", async () => {
+  const { versionId } = await makeListed(python("torch"));
+  const osv = await startOsv({ torch: ["CVE-1"] });
+  await expectNoDeadlock(() => osv.check(), "model_versions", versionId);
 });
 
 test("a new version does not block others who write history about the model", async () => {

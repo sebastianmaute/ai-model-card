@@ -1,5 +1,6 @@
 import { canonicalJson, sha256, type EntryContent } from "./chain";
-import { stepOf } from "./lifecycle";
+import { STORED_STATUSES, stepOf } from "./lifecycle";
+import { isOpenForAnswers } from "./vulnerabilities/finding";
 
 /** The stored facts about a version that its history must confirm. Times are ISO text. */
 export type VersionRecord = Readonly<{
@@ -70,7 +71,17 @@ const textOrNull = (value: unknown): string | null => (typeof value === "string"
 const WORK: readonly string[] = ["create", "edit", "submit"];
 const DECISIONS: readonly string[] = ["approve", "reject"];
 
+/** About vulnerabilities. They do not change the version itself. */
+const FINDING_ACTIONS: readonly string[] = ["check_vulnerabilities"];
+
 const statusBefore = (action: string): string | null => (action === "edit" ? DRAFT : (stepOf(action)?.from ?? null));
+
+function isPossibleIn(status: string, action: string): boolean {
+  if (action === "create") return false;
+  if (FINDING_ACTIONS.includes(action)) return STORED_STATUSES.some((known) => known === status && isOpenForAnswers(known));
+  const expected = statusBefore(action);
+  return expected === null || expected === status;
+}
 
 /** Splits a snapshot into the card and the approval, which only approvals have. */
 function partsOf(snapshot: unknown): { card: string; owner: string | null; approval: Readonly<Record<string, unknown>> } {
@@ -81,12 +92,10 @@ function partsOf(snapshot: unknown): { card: string; owner: string | null; appro
 /** The same rules as in `lifecycle.ts`, checked afterwards from the history alone. */
 function violationsOf(before: VersionState | undefined, { action, actorId, snapshot }: EntryContent): string[] {
   if (!before) return action === "create" ? [] : ["it does not start with its creation"];
-  const expected = statusBefore(action);
-  const isPossible = action !== "create" && (expected === null || expected === before.status);
   const isDecision = DECISIONS.includes(action);
   const isOwnWork = actorId !== null && (actorId === before.owner || before.workers.includes(actorId));
   return [
-    ...(isPossible ? [] : [`"${action}" was not possible in the status "${before.status}"`]),
+    ...(isPossibleIn(before.status, action) ? [] : [`"${action}" was not possible in the status "${before.status}"`]),
     ...(isDecision && actorId === null ? [`"${action}" without a person`] : []),
     ...(isDecision && isOwnWork ? [`"${action}" by someone who had worked on this version`] : []),
     ...(action === "approve" && partsOf(snapshot).card !== before.card ? ["the approved card is not the submitted one"] : []),

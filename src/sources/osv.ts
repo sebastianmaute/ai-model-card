@@ -117,8 +117,10 @@ async function find(lookups: readonly Lookup[], addresses: Addresses, delays: Re
   );
 }
 
+export const OSV_ADDRESSES: Addresses = { osv: "https://api.osv.dev", kev: KEV_ADDRESS };
+
 /** Asks OSV.dev about packages, and CISA about which vulnerabilities are being exploited. */
 export const osvSource = (
-  addresses: Addresses = { osv: "https://api.osv.dev", kev: KEV_ADDRESS },
+  addresses: Addresses = OSV_ADDRESSES,
   delays: RetryDelays = RETRY_DELAYS,
 ): VulnerabilitySource => ({ name: SERVICE, find: (lookups) => find(lookups, addresses, delays) });

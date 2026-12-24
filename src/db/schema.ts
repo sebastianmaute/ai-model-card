@@ -13,10 +13,18 @@ import {
   unique,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import type { Card } from "@/domain/card";
 import type { Details } from "@/domain/details";
 import { SKIP_REASONS } from "@/domain/vulnerabilities/component";
+import {
+  ANSWERS,
+  EVENT_KINDS,
+  FINDING_STATUSES,
+  SEVERITIES,
+  type Severity,
+} from "@/domain/vulnerabilities/finding";
 import { ORIGINS, RISKS, STORED_STATUSES, type Action, type Origin, type Risk, type Role } from "@/domain/lifecycle";
 import { users } from "./auth-schema";
 import { oneOf, time } from "./columns";
@@ -35,14 +43,27 @@ export type CardSnapshot = Card &
   }>;
 /** The file that a component list was read from. The file itself is not stored. */
 export type ComponentFile = Readonly<{ name: string; sha256: string; uploadedAt: string }>;
+/** Serious findings that a check found for the first time, or that got worse. */
+export type CheckSnapshot = Readonly<{
+  serious: readonly Readonly<{
+    findingId: string;
+    vulnerabilityId: string;
+    component: string;
+    severity: Severity;
+    isExploited: boolean;
+  }>[];
+}>;
 /** What an account looked like after a change. Never contains a password. */
 export type AccountSnapshot = Readonly<{ role: Role; isActive: boolean }>;
+
+export type EntrySnapshot = CardSnapshot | CheckSnapshot | AccountSnapshot;
 
 export type HistoryAction =
   | Action
   | "create"
   | "edit"
   | "export_evidence"
+  | "check_vulnerabilities"
   | "create_user"
   | "update_user"
   | "reset_password"
@@ -145,6 +166,84 @@ export const versionComponents = pgTable(
   ],
 );
 
+export const FINDING_KINDS = ["known", "manual"] as const;
+
+/** One vulnerability in one component of a version, or a problem that a person added ("manual"). */
+export const findings = pgTable(
+  "findings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    versionId: uuid("version_id")
+      .notNull()
+      .references(() => modelVersions.id),
+    kind: text("kind", { enum: FINDING_KINDS }).notNull(),
+    /** By value, so that a finding and its answers survive when the component is removed and added again. */
+    componentKey: text("component_key"),
+    componentName: text("component_name"),
+    componentVersion: text("component_version"),
+    vulnerabilityId: text("vulnerability_id"),
+    aliases: text("aliases").array().notNull().default([]),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    severity: text("severity", { enum: SEVERITIES }).notNull(),
+    isExploited: boolean("is_exploited").notNull().default(false),
+    isMalicious: boolean("is_malicious").notNull().default(false),
+    isReported: boolean("is_reported").notNull().default(true),
+    /** Set when findings with different answers became this one. Earlier events no longer count. */
+    answersCountFrom: time("answers_count_from"),
+    fixedIn: text("fixed_in").array().notNull().default([]),
+    url: text("url").notNull().default(""),
+    source: text("source"),
+    reporterId: uuid("reporter_id").references(() => users.id),
+    firstSeenAt: time("first_seen_at").notNull(),
+    /** Set if this turned out to be the same vulnerability as another finding, which then stands for both. */
+    mergedInto: uuid("merged_into").references((): AnyPgColumn => findings.id),
+    /** The result of `stateOf`, stored for filters. Written with every event and check. */
+    status: text("status", { enum: FINDING_STATUSES }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("findings_unique")
+      .on(t.versionId, t.componentKey, t.vulnerabilityId)
+      .where(sql`${t.mergedInto} IS NULL`),
+    index("findings_version").on(t.versionId),
+    check("findings_kind_known", oneOf(t.kind, FINDING_KINDS)),
+    check("findings_severity_known", oneOf(t.severity, SEVERITIES)),
+    check("findings_status_known", oneOf(t.status, FINDING_STATUSES)),
+    check(
+      "findings_known_complete",
+      sql`${t.kind} <> 'known' OR (${t.componentKey} IS NOT NULL AND ${t.vulnerabilityId} IS NOT NULL AND ${t.source} IS NOT NULL)`,
+    ),
+    check("findings_manual_complete", sql`${t.kind} <> 'manual' OR ${t.reporterId} IS NOT NULL`),
+  ],
+);
+
+/** Answers and what approvers decided about them. Can only be added, like the history itself. */
+export const findingEvents = pgTable(
+  "finding_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    findingId: uuid("finding_id")
+      .notNull()
+      .references(() => findings.id),
+    kind: text("kind", { enum: EVENT_KINDS }).notNull(),
+    answer: text("answer", { enum: ANSWERS }),
+    reason: text("reason"),
+    actorId: uuid("actor_id")
+      .notNull()
+      .references(() => users.id),
+    at: time("at").notNull(),
+    severity: text("severity", { enum: SEVERITIES }).notNull(),
+    isExploited: boolean("is_exploited").notNull(),
+  },
+  (t) => [
+    index("finding_events_finding").on(t.findingId),
+    check("finding_events_kind_known", oneOf(t.kind, EVENT_KINDS)),
+    check("finding_events_answer_known", oneOf(t.answer, ANSWERS)),
+    check("finding_events_severity_known", oneOf(t.severity, SEVERITIES)),
+    check("finding_events_answer_complete", sql`(${t.kind} = 'answer') = (${t.answer} IS NOT NULL)`),
+  ],
+);
+
 /** Entries can only be added: see the triggers and rights in the migrations. */
 export const historyEntries = pgTable(
   "history_entries",
@@ -161,7 +260,7 @@ export const historyEntries = pgTable(
     at: time("at").notNull(),
     reason: text("reason"),
     conditions: text("conditions"),
-    snapshot: jsonb("snapshot").$type<CardSnapshot | AccountSnapshot>(),
+    snapshot: jsonb("snapshot").$type<EntrySnapshot>(),
     /** The hash of the entry before. Unique, so that the chain cannot fork. */
     prevHash: text("prev_hash").notNull(),
     hash: text("hash").notNull(),

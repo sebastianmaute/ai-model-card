@@ -6,6 +6,7 @@ import {
   canConfirm,
   canReport,
   isSerious,
+  mergedCountFrom,
   stateOf,
   type Answer,
   type FindingEvent,
@@ -109,6 +110,35 @@ test("earlier answers do not count after findings with different answers became 
   expect(statusOf(merged, "affected", "fixed")).toBe("open");
   expect(statusOf(merged, "affected", "fixed", "affected")).toBe("affected");
   expect(statusOf(merged, "affected", "not_affected", "confirm")).toBe("open");
+});
+
+describe("findings that turn out to be the same", () => {
+  const NOW = "2026-12-24T12:00:00.000Z";
+  const merge = (...answers: Parameters<typeof events>[]) =>
+    mergedCountFrom(answers.map((kinds) => ({ facts: facts({ isReported: false }), events: events(...kinds) })), NOW);
+
+  test("keep their answers if they agree, or if only one has any", () => {
+    expect(merge(["not_affected", "confirm"], ["not_affected", "confirm"])).toBeNull();
+    expect(merge(["not_affected", "confirm"], [])).toBeNull();
+    expect(merge([], [])).toBeNull();
+    expect(merge(["not_affected"], ["not_affected"])).toBeNull();
+  });
+
+  test("need a new answer if they differ", () => {
+    expect(merge(["affected"], ["not_affected", "confirm"])).toBe(NOW);
+    expect(merge(["not_affected"], ["fixed"])).toBe(NOW);
+    expect(merge(["not_affected"], ["not_affected", "confirm"])).toBe(NOW);
+    expect(merge(["not_affected", "refuse"], ["not_affected", "confirm"])).toBe(NOW);
+  });
+
+  test("do not bring back answers that no longer counted", () => {
+    const earlier = "2026-12-24T11:00:00.000Z";
+    const list = [
+      { facts: facts({ answersCountFrom: earlier }), events: events("affected") },
+      { facts: facts(), events: [] },
+    ];
+    expect(mergedCountFrom(list, NOW)).toBe(earlier);
+  });
 });
 
 describe("who", () => {

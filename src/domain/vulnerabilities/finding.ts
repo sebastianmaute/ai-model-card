@@ -66,6 +66,17 @@ function statusOf(facts: FindingFacts, answer: Answer | null, decision: EventKin
   return "waiting";
 }
 
+/** Whether readers have to learn about the change: a finding became serious, more severe or exploited, or came back. */
+export function isGettingWorse(before: FindingFacts, after: FindingFacts): boolean {
+  if (!isSerious(after) || !after.isReported) return false;
+  return (
+    !before.isReported ||
+    !isSerious(before) ||
+    RANKS[after.severity] > RANKS[before.severity] ||
+    (after.isExploited && !before.isExploited)
+  );
+}
+
 /** What the events of a finding add up to. */
 export function stateOf(facts: FindingFacts, events: readonly FindingEvent[]): FindingState {
   const { answersCountFrom, severity, isExploited } = facts;
@@ -84,6 +95,24 @@ export function stateOf(facts: FindingFacts, events: readonly FindingEvent[]): F
     hasChanged: gotWorse && ANSWERS.some((answer) => answer === status),
     latestAnswerId: latest?.id ?? null,
   };
+}
+
+/**
+ * From when on answers count after several findings turned out to be the same one.
+ * If their answers differ, nobody can say which one applies, so it needs a new one.
+ */
+export function mergedCountFrom(
+  findings: readonly Readonly<{ facts: FindingFacts; events: readonly FindingEvent[] }>[],
+  now: string,
+): string | null {
+  const answers = findings.flatMap(({ facts, events }) => {
+    const { status, latestAnswerId } = stateOf({ ...facts, isReported: true }, events);
+    const answer = events.find(({ id }) => id === latestAnswerId)?.answer;
+    return answer ? `${status} ${answer}` : [];
+  });
+  if (new Set(answers).size > 1) return now;
+  const earlier = findings.flatMap(({ facts }) => facts.answersCountFrom ?? []);
+  return earlier.toSorted().at(-1) ?? null;
 }
 
 /** Expired versions count too, because they are stored as approved. */

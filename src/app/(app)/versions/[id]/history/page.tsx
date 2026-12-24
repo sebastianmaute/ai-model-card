@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getDb } from "@/db/client";
-import type { CardSnapshot } from "@/db/schema";
+import type { CardSnapshot, CheckSnapshot, EntrySnapshot } from "@/db/schema";
 import { SECTIONS } from "@/domain/card";
 import { requireActor } from "@/lib/actor";
 import { formatDateTime } from "@/lib/dates";
@@ -13,7 +13,25 @@ import { getVersion } from "@/services/registry";
 
 export const metadata: Metadata = { title: "History" };
 
-function Snapshot({ snapshot }: { snapshot: CardSnapshot }) {
+function FoundVulnerabilities({ serious }: CheckSnapshot) {
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm text-primary">
+        {serious.length} {serious.length === 1 ? "finding" : "findings"}
+      </summary>
+      <ul className="mt-2 flex flex-col gap-1 rounded-md bg-muted p-3 text-sm wrap-anywhere">
+        {serious.map(({ findingId, vulnerabilityId, component, severity, isExploited }) => (
+          <li key={findingId}>
+            {vulnerabilityId} in {component}: severity {severity}
+            {isExploited && ", exploited"}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function CardAtThisPoint({ snapshot }: { snapshot: CardSnapshot }) {
   return (
     <details>
       <summary className="cursor-pointer text-sm text-primary">Card at this point</summary>
@@ -39,6 +57,12 @@ function Snapshot({ snapshot }: { snapshot: CardSnapshot }) {
   );
 }
 
+function Snapshot({ snapshot }: { snapshot: EntrySnapshot }) {
+  if ("serious" in snapshot) return <FoundVulnerabilities serious={snapshot.serious} />;
+  // Changes to accounts are not about versions, so only cards are left.
+  return <CardAtThisPoint snapshot={snapshot as CardSnapshot} />;
+}
+
 function Entry({ entry }: { entry: HistoryRow }) {
   return (
     <li className="flex flex-col gap-1 rounded-lg border bg-card p-4">
@@ -48,8 +72,7 @@ function Entry({ entry }: { entry: HistoryRow }) {
       <p className="text-sm text-muted-foreground">{formatDateTime(entry.at)}</p>
       {entry.reason && <p className="whitespace-pre-wrap">Reason: {entry.reason}</p>}
       {entry.conditions && <p className="whitespace-pre-wrap">Conditions: {entry.conditions}</p>}
-      {/* Entries about versions only ever hold card snapshots. */}
-      {entry.snapshot && <Snapshot snapshot={entry.snapshot as CardSnapshot} />}
+      {entry.snapshot && <Snapshot snapshot={entry.snapshot} />}
     </li>
   );
 }

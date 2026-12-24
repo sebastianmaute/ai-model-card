@@ -16,6 +16,7 @@
     "db:migrate": "drizzle-kit migrate",
     "create-admin": "tsx --env-file=.env scripts/create-admin.ts",
     "verify-history": "tsx --env-file=.env scripts/verify-history.ts",
+    "check-vulnerabilities": "tsx --env-file=.env scripts/check-vulnerabilities.ts",
     "anchor-history": "tsx --env-file=.env scripts/anchor-history.ts",
     "create-signing-key": "tsx --env-file=.env scripts/create-signing-key.ts",
     "build:tool": "node tools/build.mjs",

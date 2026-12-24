@@ -6,8 +6,7 @@ import {
   historyEntries,
   models,
   modelVersions,
-  type AccountSnapshot,
-  type CardSnapshot,
+  type EntrySnapshot,
   type HistoryAction,
 } from "@/db/schema";
 import { NotFound, PermissionDenied } from "@/domain/errors";
@@ -50,7 +49,7 @@ export type HistoryRow = Readonly<{
   at: Date;
   reason: string | null;
   conditions: string | null;
-  snapshot: CardSnapshot | AccountSnapshot | null;
+  snapshot: EntrySnapshot | null;
 }>;
 export type AccountHistoryRow = HistoryRow & Readonly<{ subjectName: string }>;
 

@@ -1,5 +1,3 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { asc, eq, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { historyAnchors, historyEntries } from "@/db/schema";
@@ -13,6 +11,7 @@ import { startServer } from "../local-server";
 import { BLOCK_HEIGHT, startCalendar } from "../test-calendar";
 import { createTimestampService } from "../timestamp-service";
 import { databaseError, db, failureCode, makeDraft, makeUser, ownerDb, ownerPool } from "./helpers";
+import { runScript } from "../run-script";
 
 const OFF: AnchorSettings = { timestampUrl: null, blockchain: null };
 
@@ -137,20 +136,6 @@ test("proofs can only be added, and only admins and approvers see them", async (
   }
   await expect(listProofs(db, await makeUser("viewer"))).rejects.toThrow(PermissionDenied);
 });
-
-type Output = { code: number; output: string };
-
-async function runScript(script: string, settings: Record<string, string>, ...parameters: string[]): Promise<Output> {
-  const args = ["--import", "tsx", script, ...parameters];
-  const env = { ...process.env, TIMESTAMP_URL: "", BLOCKCHAIN_ANCHORING: "off", ...settings };
-  try {
-    const { stdout, stderr } = await promisify(execFile)(process.execPath, args, { env });
-    return { code: 0, output: stdout + stderr };
-  } catch (error) {
-    const { code, stdout, stderr } = error as { code: number; stdout: string; stderr: string };
-    return { code, output: stdout + stderr };
-  }
-}
 
 const runCommand = (settings: Record<string, string>) => runScript("scripts/anchor-history.ts", settings);
 
