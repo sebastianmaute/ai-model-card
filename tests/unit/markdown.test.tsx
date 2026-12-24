@@ -57,9 +57,11 @@ test.each([
   ["web addresses", "www.a.b ".repeat(12_000)],
   ["HTML", "<a ".repeat(33_000)],
 ])("hard to format text is still shown, and quickly: %s", (_name, text) => {
-  const start = performance.now();
+  // Computing time of this thread, because the clock also counts waiting for other programs.
+  const start = process.threadCpuUsage();
   expect(render(text).length).toBeGreaterThan(100);
-  expect(performance.now() - start).toBeLessThan(2_000);
+  const { user, system } = process.threadCpuUsage(start);
+  expect((user + system) / 1_000).toBeLessThan(2_000);
 }, 120_000);
 
 test("text that is not formatted is complete and says so", () => {
