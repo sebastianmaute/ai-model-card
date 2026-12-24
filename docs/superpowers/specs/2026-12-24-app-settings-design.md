@@ -1,6 +1,6 @@
 # Settings for Timestamps and Certificates: Design
 
-Status: approved by the user on 2026-12-24 in the conversation. Items marked **(call)** were decided while writing this up. Items marked **(proposed)** came from the review on the same day and wait for the user's approval. Extends the [Model Card Registry design](2026-12-24-model-registry-design.md), whose rules stay in force.
+Status: approved by the user on 2026-12-24 in the conversation. Items marked **(call)** were decided while writing this up. Items marked **(added after review)** came from the review on the same day, and the user approved them too. Extends the [Model Card Registry design](2026-12-24-model-registry-design.md), whose rules stay in force.
 
 ## Intent
 
@@ -50,8 +50,8 @@ The user approved what the page does and that `.env` wins. How it is stored is a
 - If the provider starts using a new certificate, timestamps from it are refused, as today, until an admin has tested and trusted it.
 - If the trusted certificates are set on the server, saving is only possible if the certificate is among them.
 - An admin can switch the provider off, and stop trusting a certificate. The page says that proofs signed with it will be reported as "unexpected signer". The last one can only be removed while no provider is set, because new timestamps would then be refused **(call)**. After that, the list is empty and no signer is trusted. This is not the same as never having chosen one, when any signer is accepted and shown as "Signer not checked".
-- An admin can also trust a certificate that signed a proof stored earlier, because its provider may not use it any more. Before the first certificate is trusted, the page lists the signers of stored proofs that would then count as unexpected **(proposed)**.
-- If only the address is set on the server, an admin can still test it and trust its certificate in the app **(proposed)**.
+- An admin can also trust a certificate that signed a proof stored earlier, because its provider may not use it any more. Before the first certificate is trusted, the page lists the signers of stored proofs that would then count as unexpected **(added after review)**.
+- If only the address is set on the server, an admin can still test it and trust its certificate in the app **(added after review)**.
 
 ### Certificate from the CA
 
@@ -67,14 +67,14 @@ The user approved what the page does and that `.env` wins. How it is stored is a
 ### History
 
 - One new action, "Settings changed", with the admin's name and the complete new settings: provider address, trusted certificates (fingerprint, signer, issuer, expiry) and certificate chain (all public data).
-- Approvers see the trusted certificates and the latest changes on the Integrity page, without being able to change them **(proposed)**.
+- Approvers see the trusted certificates and the latest changes on the Integrity page, without being able to change them **(added after review)**.
 - The integrity check reports a settings entry by someone who was not an admin at that time.
 - Two admins who change something at the same time do not undo each other's change: each save changes only its own part, one after the other.
 
 ## Risks
 
 - The web app now contacts an address that an admin chose, also inside the network. Only admins can do this, it only sends a timestamp request, and the page shows only the result of the check, never the answer itself.
-- Someone with full access to the database could recalculate the whole chain, trust a certificate of their own and replace the proofs. Everything would then look confirmed. Only `TIMESTAMP_CERTIFICATES` in `.env` or saved output prevents this. Both commands therefore print the trusted certificates and where they are set, and the page and README recommend `.env` for the strongest protection **(proposed)**.
+- Someone with full access to the database could recalculate the whole chain, trust a certificate of their own and replace the proofs. Everything would then look confirmed. Only `TIMESTAMP_CERTIFICATES` in `.env` or saved output prevents this. Both commands therefore print the trusted certificates and where they are set, and the page and README recommend `.env` for the strongest protection **(added after review)**.
 
 ## Done when
 
