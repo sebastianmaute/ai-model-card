@@ -184,7 +184,11 @@ export async function saveCard(
         ),
       )
       .returning({ id: modelVersions.id });
-    if (saved.length === 0) throw new StaleEdit();
+    if (saved.length === 0) {
+      throw new StaleEdit(
+        "This card has changed since you opened it. Your text is still here: copy it, then reload the page.",
+      );
+    }
     await record(tx, { action: "edit", actorId: actor.id, modelId: current.model.id, versionId: id });
   });
 }

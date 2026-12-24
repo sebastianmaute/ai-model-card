@@ -6,6 +6,7 @@ import type { Actor, Status } from "@/domain/lifecycle";
 import {
   accountHistory,
   defaultFilter,
+  eligibleOwners,
   getModel,
   reviewQueue,
   search,
@@ -215,4 +216,17 @@ test("restricted queries check roles", async () => {
     await expect(reviewQueue(db, await makeUser(role))).rejects.toThrow(PermissionDenied);
   for (const role of ["viewer", "model_owner", "approver"] as const)
     await expect(accountHistory(db, await makeUser(role))).rejects.toThrow(PermissionDenied);
+});
+
+test("only active model owners and admins can own a model", async () => {
+  const admin = await makeUser("admin", "Ada");
+  await makeUser("viewer", "Vera");
+  await makeUser("approver", "Anton");
+  const left = await makeUser("model_owner", "Left");
+  const owner = await makeUser("model_owner", "Olga");
+  await updateUser(db, admin, left.id, { role: "model_owner", isActive: false });
+  expect(await eligibleOwners(db)).toEqual([
+    { id: admin.id, name: "Ada" },
+    { id: owner.id, name: "Olga" },
+  ]);
 });

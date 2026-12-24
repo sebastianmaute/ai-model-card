@@ -185,6 +185,15 @@ export async function getModel(db: Db, modelId: string, today: string): Promise<
   };
 }
 
+/** The people a new model can be assigned to. */
+export async function eligibleOwners(db: Db): Promise<{ id: string; name: string }[]> {
+  return db
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(and(eq(users.isActive, true), inArray(users.role, ["model_owner", "admin"])))
+    .orderBy(asc(users.name), asc(users.id));
+}
+
 const actors = alias(users, "actors");
 const subjects = alias(users, "subjects");
 const historyColumns = {

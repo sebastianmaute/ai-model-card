@@ -1,20 +1,11 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
-import { Field, FormError, SelectField, useAction } from "@/components/form";
+import { useState } from "react";
+import { Field, SelectField } from "@/components/form";
+import { FormDialog } from "@/components/form-dialog";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { Role } from "@/domain/lifecycle";
-import type { ActionResult } from "@/lib/action-result";
 import { ROLE_LABELS } from "@/lib/labels";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-rules";
 import type { UserRow } from "@/services/users";
@@ -22,53 +13,6 @@ import { createUserAction, setPasswordAction, updateUserAction } from "./actions
 
 const PASSWORD_HINT = `At least ${MIN_PASSWORD_LENGTH} characters. Give it to the user in person or by phone.`;
 const ACCESS_LABELS = { active: "Active", deactivated: "Deactivated" } as const;
-
-type FormDialogProps = Readonly<{
-  trigger: ReactNode;
-  title: string;
-  description: string;
-  submitLabel: string;
-  action: (form: FormData) => Promise<ActionResult>;
-  children: (fields: Readonly<Record<string, string>>) => ReactNode;
-}>;
-
-function DialogForm({ description, submitLabel, action, children, onDone }: FormDialogProps & { onDone: () => void }) {
-  const { run, isPending, failure, fields } = useAction();
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    run(() => action(form), onDone);
-  }
-
-  return (
-    <form method="post" onSubmit={submit} noValidate className="flex flex-col gap-4">
-      <DialogDescription>{description}</DialogDescription>
-      <FormError failure={failure} />
-      {children(fields)}
-      <DialogFooter>
-        <Button type="submit" disabled={isPending}>
-          {submitLabel}
-        </Button>
-      </DialogFooter>
-    </form>
-  );
-}
-
-function FormDialog(props: FormDialogProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <DialogTrigger asChild>{props.trigger}</DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{props.title}</DialogTitle>
-        </DialogHeader>
-        <DialogForm {...props} onDone={() => setIsOpen(false)} />
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 export function AddUserDialog() {
   const [role, setRole] = useState<Role>("viewer");

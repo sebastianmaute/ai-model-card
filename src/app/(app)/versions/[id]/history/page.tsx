@@ -1,0 +1,69 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { getDb } from "@/db/client";
+import type { CardSnapshot } from "@/db/schema";
+import { SECTIONS } from "@/domain/card";
+import { requireActor } from "@/lib/actor";
+import { formatDateTime } from "@/lib/dates";
+import { HISTORY_LABELS, RISK_LABELS } from "@/lib/labels";
+import { orNotFound } from "@/lib/pages";
+import { versionHistory, type HistoryRow } from "@/services/queries";
+import { getVersion } from "@/services/registry";
+
+export const metadata: Metadata = { title: "History" };
+
+function Snapshot({ snapshot }: { snapshot: CardSnapshot }) {
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm text-primary">Card at this point</summary>
+      <dl className="mt-2 flex flex-col gap-3 rounded-md bg-muted p-3 text-sm">
+        <div>
+          <dt className="font-semibold">Risk</dt>
+          <dd>{RISK_LABELS[snapshot.risk]}</dd>
+        </div>
+        {SECTIONS.map(({ key, title }) => (
+          <div key={key}>
+            <dt className="font-semibold">{title}</dt>
+            <dd className="wrap-anywhere whitespace-pre-wrap">{snapshot[key]}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+function Entry({ entry }: { entry: HistoryRow }) {
+  return (
+    <li className="flex flex-col gap-1 rounded-lg border bg-card p-4">
+      <p>
+        <span className="font-semibold">{HISTORY_LABELS[entry.action]}</span> by {entry.actorName ?? "Command line"}
+      </p>
+      <p className="text-sm text-muted-foreground">{formatDateTime(entry.at)}</p>
+      {entry.reason && <p className="whitespace-pre-wrap">Reason: {entry.reason}</p>}
+      {entry.conditions && <p className="whitespace-pre-wrap">Conditions: {entry.conditions}</p>}
+      {/* Entries about versions only ever hold card snapshots. */}
+      {entry.snapshot && <Snapshot snapshot={entry.snapshot as CardSnapshot} />}
+    </li>
+  );
+}
+
+export default async function HistoryPage({ params }: PageProps<"/versions/[id]/history">) {
+  await requireActor();
+  const { id } = await params;
+  const [version, entries] = await orNotFound(Promise.all([getVersion(getDb(), id), versionHistory(getDb(), id)]));
+  return (
+    <div className="flex max-w-3xl flex-col gap-6">
+      <h1 className="text-2xl font-semibold">
+        History of{" "}
+        <Link href={`/versions/${id}`} className="underline underline-offset-4">
+          {version.model.name} {version.label}
+        </Link>
+      </h1>
+      <ol className="flex flex-col gap-3">
+        {entries.map((entry) => (
+          <Entry key={entry.id} entry={entry} />
+        ))}
+      </ol>
+    </div>
+  );
+}

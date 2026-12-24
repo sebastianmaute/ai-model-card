@@ -1,0 +1,116 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { Markdown } from "@/components/markdown";
+import { StatusBadge } from "@/components/status-badge";
+import { Alert, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { WorkflowButtons } from "@/components/workflow-buttons";
+import { getDb } from "@/db/client";
+import { SECTIONS } from "@/domain/card";
+import { ACTIONS, can, canManage, effectiveStatus, type Status } from "@/domain/lifecycle";
+import { requireActor } from "@/lib/actor";
+import { formatDate, formatDateTime, todayUtc } from "@/lib/dates";
+import { ORIGIN_LABELS, RISK_LABELS } from "@/lib/labels";
+import { orNotFound } from "@/lib/pages";
+import { factsOf, getVersion, type VersionDetail } from "@/services/registry";
+
+export const metadata: Metadata = { title: "Model card" };
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function Facts({ version }: { version: VersionDetail }) {
+  const { model } = version;
+  return (
+    <dl data-testid="facts" className="grid grid-cols-2 gap-4 rounded-lg border bg-card p-4 md:grid-cols-4">
+      <Fact label="Risk">{RISK_LABELS[version.risk]}</Fact>
+      <Fact label="Owner">{model.ownerName}</Fact>
+      <Fact label="Origin">{ORIGIN_LABELS[model.origin]}</Fact>
+      {model.provider && <Fact label="Provider">{model.provider}</Fact>}
+      {version.approverName && <Fact label="Approved by">{version.approverName}</Fact>}
+      {version.approvedAt && <Fact label="Approved on">{formatDateTime(version.approvedAt)}</Fact>}
+      {version.expiresOn && <Fact label="Valid until (review due)">{formatDate(version.expiresOn)}</Fact>}
+    </dl>
+  );
+}
+
+/** What a reader must know before using the model. */
+function UsageNotice({ status, conditions }: { status: Status; conditions: string | null }) {
+  return (
+    <>
+      {status === "expired" && (
+        <Alert variant="destructive">
+          <AlertTitle>Do not use: approval has expired</AlertTitle>
+        </Alert>
+      )}
+      {conditions && (
+        <section aria-labelledby="conditions" className="rounded-lg border-2 border-primary bg-card p-4">
+          <h2 id="conditions" className="font-semibold">
+            Conditions for use
+          </h2>
+          <p className="whitespace-pre-wrap">{conditions}</p>
+        </section>
+      )}
+    </>
+  );
+}
+
+export default async function VersionPage({ params }: PageProps<"/versions/[id]">) {
+  const actor = await requireActor();
+  const { id } = await params;
+  const [version, facts] = await orNotFound(Promise.all([getVersion(getDb(), id), factsOf(getDb(), id)]));
+  const status = effectiveStatus(version.status, version.expiresOn, todayUtc());
+  const isEditable = version.status === "draft" && canManage(actor, version.model.ownerId);
+  const isOwnWork = version.status === "in_review" && actor.role === "approver" && !can("approve", actor, facts);
+
+  return (
+    <article className="flex flex-col gap-6">
+      <header className="flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-semibold">
+          <Link href={`/models/${version.model.id}`} className="underline-offset-4 hover:underline">
+            {version.model.name}
+          </Link>{" "}
+          {version.label}
+        </h1>
+        <StatusBadge status={status} />
+        <div className="ml-auto flex gap-2">
+          {isEditable && (
+            <Button asChild variant="outline">
+              <Link href={`/versions/${id}/edit`}>Edit card</Link>
+            </Button>
+          )}
+          <Button asChild variant="outline">
+            <Link href={`/versions/${id}/history`}>History</Link>
+          </Button>
+        </div>
+      </header>
+      <UsageNotice status={status} conditions={version.conditions} />
+      <Facts version={version} />
+      {isOwnWork && <p>You cannot review this version, because you worked on it or own the model.</p>}
+      <WorkflowButtons
+        versionId={id}
+        revision={version.revision}
+        actions={ACTIONS.filter((action) => can(action, actor, facts))}
+      />
+      {SECTIONS.map(({ key, title }) => (
+        <section key={key} aria-labelledby={key} className="flex max-w-3xl flex-col gap-2">
+          <h2 id={key} className="text-lg font-semibold">
+            {title}
+          </h2>
+          {version.card[key].trim() ? (
+            <Markdown text={version.card[key]} />
+          ) : (
+            <p className="text-muted-foreground">Not filled in yet.</p>
+          )}
+        </section>
+      ))}
+    </article>
+  );
+}
