@@ -14,7 +14,7 @@ export const openFindings = (findings: readonly Finding[]): string[] =>
     .toSorted();
 
 type SeenFinding = Finding &
-  Pick<FindingFacts, "severity" | "isExploited"> &
+  Pick<FindingFacts, "severity" | "isExploited" | "isMalicious"> &
   Readonly<{ state: Pick<FindingState, "hasChanged"> }>;
 
 /** Changes with everything that an approver has to know: which findings are open or got worse, and how bad they are. */
@@ -23,7 +23,7 @@ export const findingsMark = (findings: readonly SeenFinding[]): string =>
     canonicalJson(
       findings
         .filter((finding) => isOpen(finding) || finding.state.hasChanged)
-        .map(({ id, severity, isExploited }) => [id, severity, isExploited].join(" "))
+        .map(({ id, severity, isExploited, isMalicious }) => [id, severity, isExploited, isMalicious].join(" "))
         .toSorted(),
     ),
   );

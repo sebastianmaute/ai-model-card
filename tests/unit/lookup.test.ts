@@ -54,7 +54,7 @@ describe("skipped", () => {
     ["internal", component({ isInternal: true, type: "rpm", version: "" })],
   ])("%s", (skipped, one) => expect(lookupOf(one, [])).toEqual({ skipped }));
 
-  test.each(["latest", "^4.17.0", ">=1", "4.x", "4.X.1", "*", "(devel)", "1,2", "1 2", "dev-main", "file:../x", "1.0;"])(
+  test.each(["latest", "^4.17.0", ">=1", "4.x", "4.X.1", "*", "(devel)", "1,2", "1 2", "dev-main", "file:../x", "1.0;", "1.+", "1+", "1.2.+"])(
     "version %s is not exact",
     (version) => expect(lookupOf(component({ version }), [])).toEqual({ skipped: "version" }),
   );
@@ -92,4 +92,11 @@ test("the key distinguishes every part", () => {
   const lookup = { ecosystem: "PyPI", name: "a", version: "1" };
   const keys = [lookup, { ...lookup, ecosystem: "npm" }, { ...lookup, name: "b" }, { ...lookup, version: "2" }].map(lookupKey);
   expect(new Set(keys).size).toBe(4);
+});
+
+test("local versions of PyPI are looked up as the version that they were built from", () => {
+  // OSV finds 25 advisories for torch 2.6.0, but only 22 for 2.6.0+cu124.
+  const versionOf = (one: Partial<Component>) => lookupOf(component(one), []);
+  expect(versionOf({ version: "2.6.0+cu124" })).toMatchObject({ lookup: { version: "2.6.0" } });
+  expect(versionOf({ type: "npm", version: "1.0.0+build" })).toMatchObject({ lookup: { version: "1.0.0+build" } });
 });

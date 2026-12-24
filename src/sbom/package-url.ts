@@ -5,6 +5,8 @@ import { isInternalPlace, isPublic, isPublicCode } from "./repositories";
 
 const MAX_TYPE_LENGTH = 50;
 const LINUX_TYPES = ["deb", "apk"];
+/** Addresses of these are often in lower case, but OSV only finds the original spelling. */
+const CASE_SENSITIVE_TYPES = ["golang", "npm"];
 
 /** What a file says about one package, in the same form for every format. */
 export type Entry = Readonly<{
@@ -60,10 +62,9 @@ function versionOf({ type, name, version, qualifiers }: Address, entry: Entry): 
 }
 
 function nameOf({ type, namespace, name }: Address, entry: Entry): string {
-  if (LINUX_TYPES.includes(type) || namespace === "") return name;
-  const full = `${namespace}${type === "maven" ? ":" : "/"}${name}`;
-  // Some tools write Go addresses in lower case, but OSV only finds the original spelling.
-  return type === "golang" && entry.name.toLowerCase() === full.toLowerCase() ? entry.name : full;
+  if (LINUX_TYPES.includes(type)) return name;
+  const full = namespace === "" ? name : `${namespace}${type === "maven" ? ":" : "/"}${name}`;
+  return CASE_SENSITIVE_TYPES.includes(type) && entry.name.toLowerCase() === full.toLowerCase() ? entry.name : full;
 }
 
 function sourceOf(address: Address, version: string, { source }: Entry, isFromSyft: boolean) {

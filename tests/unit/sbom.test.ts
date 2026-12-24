@@ -96,6 +96,8 @@ test("only in files from Syft does a missing source package mean the same name",
   expect(read(cyclonedx([entry], bySyft)).components[0]).toMatchObject({ sourceName: "apt", sourceVersion: "2.6.1" });
   expect(read(cyclonedx([entry], { tools: [{ name: "syft" }] })).components[0].sourceName).toBe("apt");
   expect(read(cyclonedx([entry])).components[0]).toMatchObject({ sourceName: null, sourceVersion: null });
+  const mergedTools = { tools: { components: [{ name: "syft" }, { name: "cyclonedx-cli" }] } };
+  expect(read(cyclonedx([entry], mergedTools)).components[0].sourceName).toBeNull();
 });
 
 test("names are written as in their ecosystem", () => {
@@ -107,6 +109,10 @@ test("names are written as in their ecosystem", () => {
   expect(one("pkg:golang/stdlib@go1.20.0").version).toBe("1.20.0");
   expect(one("pkg:pypi/torch", [], { version: "2.5.0" }).version).toBe("2.5.0");
   expect(one("pkg:pypi/torch").version).toBe("");
+  // OSV tells "Haraka" and "haraka" apart, and only knows the first one.
+  expect(one("pkg:npm/Haraka@2.8.0", [], { name: "Haraka" }).name).toBe("Haraka");
+  expect(one("pkg:npm/haraka@2.8.0", [], { name: "Haraka" }).name).toBe("Haraka");
+  expect(componentByHand({ type: "npm", name: "Haraka", version: "2.8.0" }).name).toBe("Haraka");
 });
 
 test("packages from other repositories are internal, unless it is a known public mirror", () => {
@@ -148,12 +154,13 @@ test("entries that are not packages do not count as unchecked packages", () => {
   expect(inCycloneDx.components.map(({ name }) => name)).toEqual(["nginx"]);
   expect(inCycloneDx.ignored).toHaveLength(6);
 
+  const creationInfo = { creators: ["Tool: trivy-0.58.0"] };
   const packages = [
     { SPDXID: "SPDXRef-OperatingSystem-1", name: "debian", primaryPackagePurpose: "OPERATING-SYSTEM" },
     { SPDXID: "SPDXRef-Application-1", name: "requirements.txt", primaryPackagePurpose: "APPLICATION" },
     { SPDXID: "SPDXRef-Package-1", name: "vllm", versionInfo: "0.6.0" },
   ];
-  const inSpdx = read({ spdxVersion: "SPDX-2.3", packages });
+  const inSpdx = read({ spdxVersion: "SPDX-2.3", creationInfo, packages });
   expect(inSpdx.components).toEqual([component({ type: "", name: "vllm", version: "0.6.0" })]);
   expect(inSpdx.ignored).toHaveLength(2);
 });
@@ -164,6 +171,19 @@ test.each([
   ["http://nexus:8081/x.whl", true],
   ["http://10.0.0.5/x.whl", true],
   ["file:///builds/x.whl", true],
+  ["https://pkgs.dev.azure.com/acme/_packaging/feed/pypi/x", true],
+  ["https://npm.pkg.github.com/download/@acme/x", true],
+  ["https://acme-1.d.codeartifact.eu-central-1.amazonaws.com/pypi/x", true],
+  ["https://acme.jfrog.io/acme/api/pypi/x", true],
+  ["https://europe-python.pkg.dev/acme/x", true],
+  ["https://gitlab.acme.com/api/v4/projects/7/packages/pypi/x", true],
+  ["https://gitlab.com/api/v4/projects/7/packages/pypi/x", true],
+  ["https://nexus.acme.com/content/groups/pypi/x", true],
+  ["https://pypi.acme.com/x-1.0.tar.gz", true],
+  ["https://pypi.acme.com/x-1.0-py3-none-any.whl#sha256=ab", true],
+  ["git+ssh://git@git.acme.internal/x", true],
+  ["https://download.pytorch.org/whl/cu121/x-1.0-cp312-cp312-linux_x86_64.whl", false],
+  ["https://github.com/x/x/archive/v1.tar.gz", false],
   ["https://files.pythonhosted.org/x.whl", false],
   // Syft writes the home page of a package here.
   ["https://pytorch.org/", false],
@@ -366,3 +386,24 @@ test.each<Partial<Component>>([
 });
 
 test("a kind that cannot have an address gets none", () => expect(addressOf(component({ type: "x y" }))).toBeNull());
+
+test("a reference to source code inside the own network makes a package internal", () => {
+  const isInternal = (url: string) => one("pkg:npm/x@1", [], { externalReferences: [{ type: "vcs", url }] }).isInternal;
+  expect(isInternal("git+ssh://git@git.acme.internal/x")).toBe(true);
+  expect(isInternal("git@git.acme.internal:team/x.git")).toBe(true);
+  expect(isInternal("https://github.com/x/x.git")).toBe(false);
+  expect(isInternal("git@github.com:x/x.git")).toBe(false);
+});
+
+test("only Trivy uses these IDs for files, so packages of other tools stay in the list", () => {
+  const packages = [{ SPDXID: "SPDXRef-Application-vllm", name: "vllm", versionInfo: "0.6.0" }];
+  const { components } = read({ spdxVersion: "SPDX-2.3", creationInfo: { creators: ["Tool: other-1"] }, packages });
+  expect(components).toEqual([component({ type: "", name: "vllm", version: "0.6.0" })]);
+});
+
+test("packages inside the described product are listed", () => {
+  const metadata = { component: { type: "application", name: "app", components: [{ name: "torch", purl: "pkg:pypi/torch@2.5.0" }] } };
+  const { components, ignored } = read(cyclonedx([], metadata));
+  expect(components).toEqual([component({})]);
+  expect(ignored).toEqual([{ name: "app", reason: "The described product itself" }]);
+});

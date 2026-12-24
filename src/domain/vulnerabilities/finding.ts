@@ -35,6 +35,7 @@ export type FindingEvent = Readonly<{
   /** As they were at that moment. */
   severity: Severity;
   isExploited: boolean;
+  isMalicious: boolean;
 }>;
 
 export type FindingState = Readonly<{
@@ -69,14 +70,31 @@ function statusOf(facts: FindingFacts, answer: Answer | null, decision: EventKin
   return "waiting";
 }
 
-/** Whether readers have to learn about the change: a finding became serious, more severe or exploited, or came back. */
+type Badness = Pick<FindingFacts, "severity" | "isExploited" | "isMalicious">;
+
+const isWorse = (now: Badness, before: Badness): boolean =>
+  RANKS[now.severity] > RANKS[before.severity] ||
+  (now.isExploited && !before.isExploited) ||
+  (now.isMalicious && !before.isMalicious);
+
+/** Whether readers have to learn about the change: a finding became serious or worse, or came back. */
 export function isGettingWorse(before: FindingFacts, after: FindingFacts): boolean {
   if (!isSerious(after) || !after.isReported) return false;
+  return !before.isReported || !isSerious(before) || isWorse(after, before);
+}
+
+/**
+ * Findings that were answered together have events at the same time, and can become one later.
+ * The order must not depend on the list. The worst one comes last, because whoever answered knew it.
+ */
+function compareEvents(a: FindingEvent, b: FindingEvent): number {
+  if (a.at !== b.at) return a.at < b.at ? -1 : 1;
   return (
-    !before.isReported ||
-    !isSerious(before) ||
-    RANKS[after.severity] > RANKS[before.severity] ||
-    (after.isExploited && !before.isExploited)
+    Number(a.kind !== "answer") - Number(b.kind !== "answer") ||
+    RANKS[a.severity] - RANKS[b.severity] ||
+    Number(a.isExploited) - Number(b.isExploited) ||
+    Number(a.isMalicious) - Number(b.isMalicious) ||
+    (a.id < b.id ? -1 : 1)
   );
 }
 
@@ -87,7 +105,7 @@ export function latestAnswerOf(
 ): Readonly<{ answer: FindingEvent | null; decision: FindingEvent | null }> {
   const counting = events
     .filter(({ at }) => answersCountFrom === null || at > answersCountFrom)
-    .toSorted((a, b) => (a.at === b.at ? 0 : a.at < b.at ? -1 : 1));
+    .toSorted(compareEvents);
   const answered = counting.findLastIndex(({ kind }) => kind === "answer");
   if (answered < 0) return { answer: null, decision: null };
   return { answer: counting[answered], decision: counting.slice(answered + 1).at(-1) ?? null };
@@ -95,11 +113,10 @@ export function latestAnswerOf(
 
 /** What the events of a finding add up to. */
 export function stateOf(facts: FindingFacts, events: readonly FindingEvent[]): FindingState {
-  const { severity, isExploited } = facts;
   const { answer: latest, decision } = latestAnswerOf(facts, events);
   const status = statusOf(facts, latest?.answer ?? null, decision?.kind);
   const basis = decision ?? latest;
-  const gotWorse = basis !== null && (RANKS[severity] > RANKS[basis.severity] || (isExploited && !basis.isExploited));
+  const gotWorse = basis !== null && isWorse(facts, basis);
   return {
     status,
     needsAnswer: status === "open" && isSerious(facts),

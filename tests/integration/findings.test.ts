@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { findingEvents, findings, historyEntries } from "@/db/schema";
 import { InvalidTransition, NotFound, PermissionDenied, StaleEdit, ValidationFailed } from "@/domain/errors";
@@ -6,7 +6,7 @@ import type { Actor, Role } from "@/domain/lifecycle";
 import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
 import { answerMark, isSerious, SEVERITIES } from "@/domain/vulnerabilities/finding";
 import { listFindings, summariesFor, summaryFor } from "@/services/finding-queries";
-import { answerFindings, decideOnAnswers } from "@/services/findings";
+import { addFinding, answerFindings, decideOnAnswers } from "@/services/findings";
 import { record } from "@/services/history";
 import { verifyHistory } from "@/services/integrity";
 import { reviewQueue } from "@/services/queries";
@@ -72,6 +72,7 @@ test("answers and confirmations change the status, with one history entry each",
     at: expect.any(String),
     severity: "high",
     isExploited: false,
+    isMalicious: false,
   });
   expect(await entriesOf(versionId, "confirm_answers")).toMatchObject([{ actorId: approver.id, reason: null }]);
   const [detail] = await listFindings(db, versionId);
@@ -335,6 +336,38 @@ describe("integrity", () => {
     ]);
   });
 
+  test.each([
+    ["hidden", "is_reported = false, status = 'gone'"],
+    ["joined into another one", "merged_into = (SELECT id FROM findings WHERE kind = 'known')"],
+    ["marked as exploited", "is_exploited = true"],
+    ["given a date from which answers count", "answers_count_from = now()"],
+  ])("a finding added by hand that was %s in the database is found", async (_name, change) => {
+    const { versionId } = await withFindings("CVE-1");
+    const problem = { title: "Bias", description: "Wrong for names", severity: "high" as const, url: "" };
+    await addFinding(db, await makeUser("approver"), versionId, problem);
+    expect((await verifyHistory(db)).problems).toEqual([]);
+    // Only needs the rights of the app's own database account.
+    await db.execute(sql.raw(`UPDATE findings SET ${change} WHERE kind = 'manual'`));
+    expect((await verifyHistory(db)).problems).toEqual([
+      `Version ${versionId} does not match its history: findings added by hand.`,
+    ]);
+  });
+
+  test("findings that were answered together and then became one are not reported", async () => {
+    const prepared = await withFindings("GHSA-1", "PYSEC-1");
+    const { osv, owner, versionId, ids } = prepared;
+    osv.data.advisories = rated("CRITICAL", "PYSEC-1");
+    await osv.check();
+    for (const order of [ids, ids.toReversed()]) await answer(owner, { ...prepared, ids: order }, "affected");
+    osv.data.advisories = {
+      "GHSA-1": { aliases: ["CVE-1"], database_specific: { severity: "CRITICAL" } },
+      "PYSEC-1": { aliases: ["CVE-1"], database_specific: { severity: "CRITICAL" } },
+    };
+    await osv.check();
+    expect(await findingsOf(versionId)).toMatchObject([{ status: "affected", hasChanged: false }]);
+    expect((await verifyHistory(db)).problems).toEqual([]);
+  });
+
   test("a confirmation of the own answer is found, although everything fits together", async () => {
     const prepared = await withFindings("CVE-1");
     const { owner, versionId, ids } = prepared;
@@ -350,6 +383,7 @@ describe("integrity", () => {
         at: new Date(Date.now() + 1_000),
         severity: "high" as const,
         isExploited: false,
+        isMalicious: false,
       };
       const [{ id }] = await tx.insert(findingEvents).values(event).returning();
       await tx.update(findings).set({ status: "not_affected" });

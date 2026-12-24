@@ -1,6 +1,6 @@
 /** Where each ecosystem publishes its packages. Everything else could be private. */
 const PUBLIC_HOSTS: Readonly<Record<string, readonly string[]>> = {
-  pypi: ["pypi.org", "files.pythonhosted.org", "pypi.python.org"],
+  pypi: ["pypi.org", "files.pythonhosted.org", "pypi.python.org", "download.pytorch.org"],
   npm: ["registry.npmjs.org", "registry.yarnpkg.com", "www.npmjs.com"],
   maven: ["repo.maven.apache.org", "repo1.maven.org", "central.sonatype.com"],
   golang: ["proxy.golang.org", "pkg.go.dev"],
@@ -19,8 +19,15 @@ const PUBLIC_CODE_HOSTS = ["github.com", "gitlab.com", "bitbucket.org", "codeber
 
 const INTERNAL_ENDING = /\.(?:corp|home|internal|intra|intranet|lan|local|localhost|private|test)$/;
 const IP_ADDRESS = /^(?:[\d.]+|\[.*\])$/;
-/** How the addresses of Nexus and Artifactory look, which companies use for their own packages. */
-const REPOSITORY_PATH = /^\/(?:artifactory|nexus|repository)\//i;
+/** Services where companies keep their own packages. */
+const COMPANY_REGISTRIES =
+  /(?:^|\.)(?:pkg\.github\.com|pkgs\.dev\.azure\.com|pkgs\.visualstudio\.com|codeartifact\.[a-z0-9-]+\.amazonaws\.com|jfrog\.io|pkg\.dev|fury\.io|myget\.org|cloudsmith\.io|repsy\.io)$/;
+/** How the addresses of Nexus, Artifactory and the package registry of GitLab look. */
+const REPOSITORY_PATH = /^\/(?:artifactory|nexus|repository|content\/(?:groups|repositories)|api\/v4\/(?:projects|groups)\/.+\/packages)\//i;
+/** A file to install, and not a home page. */
+const PACKAGE_FILE = /\.(?:tgz|tar\.(?:gz|bz2|xz)|zip|whl|egg|jar|war|aar|pom|crate|nupkg|gem|deb|apk)$/i;
+/** The short form of SSH addresses: "git@host:path" */
+const SHORT_SSH = /^[\w.-]+@([\w.-]+):(?!\/\/)/;
 
 type Place = Readonly<{ host: string; path: string }>;
 
@@ -53,14 +60,20 @@ export function isPublicCode(address: string, publicMirrors: readonly string[]):
 }
 
 /**
- * For download addresses. Tools also write home pages there, so an unknown host proves nothing.
- * Only what is clearly inside a private network, or a company's own repository, counts.
+ * For download and source code addresses. Tools also write home pages there, so an unknown host proves nothing.
+ * Only what is clearly inside a private network, a company's own repository or a package file elsewhere counts.
  */
-export function isInternalPlace(type: string, address: string, publicMirrors: readonly string[]): boolean {
-  if (/^file:/i.test(address)) return true;
+export function isInternalPlace(type: string, stated: string, publicMirrors: readonly string[]): boolean {
+  if (/^file:/i.test(stated)) return true;
+  const address = stated.replace(SHORT_SSH, "ssh://$1/");
   if (!address.includes("://")) return false;
   const place = placeOf(address);
   if (!place || isPublic(type, address, publicMirrors)) return false;
   const host = place.host.replace(/:\d+$/, "").toLowerCase();
-  return !host.includes(".") || IP_ADDRESS.test(host) || INTERNAL_ENDING.test(host) || REPOSITORY_PATH.test(`${place.path}/`);
+  return (
+    !host.includes(".") ||
+    [IP_ADDRESS, INTERNAL_ENDING, COMPANY_REGISTRIES].some((pattern) => pattern.test(host)) ||
+    REPOSITORY_PATH.test(`${place.path}/`) ||
+    (PACKAGE_FILE.test(place.path) && !PUBLIC_CODE_HOSTS.includes(host))
+  );
 }

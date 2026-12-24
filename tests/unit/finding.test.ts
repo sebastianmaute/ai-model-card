@@ -5,6 +5,7 @@ import {
   canAnswer,
   canConfirm,
   canReport,
+  isGettingWorse,
   isSerious,
   mergedCountFrom,
   stateOf,
@@ -12,6 +13,7 @@ import {
   type FindingEvent,
   type FindingFacts,
 } from "@/domain/vulnerabilities/finding";
+import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
 
 const facts = (over: Partial<FindingFacts> = {}): FindingFacts => ({
   severity: "high",
@@ -37,6 +39,7 @@ function events(...kinds: (Answer | "confirm" | "refuse")[]): FindingEvent[] {
       at: `2026-12-24T10:0${index}:00.000Z`,
       severity: "high",
       isExploited: false,
+      isMalicious: false,
     };
   });
 }
@@ -90,6 +93,7 @@ test("a confirmed answer stays, but is marked if the finding got worse", () => {
   expect(after({})).toMatchObject({ status: "not_affected", hasChanged: false });
   expect(after({ severity: "critical" })).toMatchObject({ status: "not_affected", hasChanged: true });
   expect(after({ isExploited: true })).toMatchObject({ status: "not_affected", hasChanged: true });
+  expect(after({ isMalicious: true })).toMatchObject({ status: "not_affected", hasChanged: true });
   expect(after({ severity: "medium" }).hasChanged).toBe(false);
   expect(after({ severity: "unknown" }).hasChanged).toBe(false);
   // Whoever confirms sees the current severity, so a change before that does not count.
@@ -168,4 +172,21 @@ describe("who", () => {
     expect(allowed(canConfirm)).toEqual(isOpen ? ["approver other"] : []);
     expect(allowed(canReport)).toEqual(isOpen ? ["model_owner owner", ...approvers, ...admins] : []);
   });
+});
+
+test("a finding that turns out to be malware got worse, and the approver has to see it", () => {
+  const malicious = facts({ isMalicious: true });
+  expect(isGettingWorse(facts(), malicious)).toBe(true);
+  expect(isGettingWorse(malicious, malicious)).toBe(false);
+  const mark = (f: FindingFacts) => findingsMark([{ ...f, id: "f", state: stateOf(f, []) }]);
+  expect(mark(malicious)).not.toBe(mark(facts()));
+});
+
+test("the order of the list does not matter for events at the same time", () => {
+  const [first] = events("affected");
+  const both = [first, { ...first, id: "e9", severity: "critical" as const }];
+  const states = [both, both.toReversed()].map((list) => stateOf(facts({ severity: "critical" }), list));
+  expect(states[0]).toEqual(states[1]);
+  // Whoever answered saw both, so the worse one was known.
+  expect(states[0]).toMatchObject({ hasChanged: false, latestAnswerId: "e9" });
 });

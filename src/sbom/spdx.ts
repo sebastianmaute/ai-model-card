@@ -14,10 +14,16 @@ const OTHER_PURPOSES = ["CONTAINER", "DEVICE", "FILE", "FIRMWARE", "OPERATING-SY
 /** Trivy lists the operating system and files such as "requirements.txt" as packages too. */
 const TRIVY_OTHER = /^SPDXRef-(?:Application|OperatingSystem)-/;
 
-const isPackage = ({ primaryPackagePurpose, SPDXID }: Fields): boolean =>
-  !OTHER_PURPOSES.includes(textOf(primaryPackagePurpose)) && !TRIVY_OTHER.test(textOf(SPDXID));
+const isPackage = ({ primaryPackagePurpose, SPDXID }: Fields, isFromTrivy: boolean): boolean =>
+  !OTHER_PURPOSES.includes(textOf(primaryPackagePurpose)) && !(isFromTrivy && TRIVY_OTHER.test(textOf(SPDXID)));
 
-function entryOf(entry: Fields): Entry {
+/** False if other tools changed the file, because they may have added packages of their own. */
+function isOnlyFrom(tool: string, document: Fields): boolean {
+  const tools = listOf(fieldsOf(document.creationInfo).creators).map(textOf).filter((creator) => /^Tool:/i.test(creator));
+  return tools.length > 0 && tools.every((creator) => new RegExp(`^Tool: ${tool}\\b`, "i").test(creator));
+}
+
+function entryOf(entry: Fields, isFromTrivy: boolean): Entry {
   const [, name, version = null] = TRIVY_SOURCE.exec(textOf(entry.sourceInfo)) ?? [];
   return {
     name: textOf(entry.name),
@@ -26,7 +32,7 @@ function entryOf(entry: Fields): Entry {
     source: name ? { name, version } : null,
     // "NOASSERTION" and "NONE" are not addresses and say nothing.
     places: [textOf(entry.downloadLocation)],
-    isPackage: isPackage(entry),
+    isPackage: isPackage(entry, isFromTrivy),
   };
 }
 
@@ -45,12 +51,12 @@ function describedId(document: Fields): string | null {
 export function readSpdx(document: Fields): { entries: Entry[]; product: string | null } {
   const packages = listOf(document.packages).map(fieldsOf);
   const id = describedId(document);
+  const isFromTrivy = isOnlyFrom("trivy", document);
   const product = id ? packages.find(({ SPDXID }) => SPDXID === id) : undefined;
   return {
-    entries: packages.filter((entry) => entry !== product).map(entryOf),
+    entries: packages.filter((entry) => entry !== product).map((entry) => entryOf(entry, isFromTrivy)),
     product: product ? textOf(product.name) : null,
   };
 }
 
-export const isSpdxFromSyft = (document: Fields): boolean =>
-  listOf(fieldsOf(document.creationInfo).creators).some((creator) => /^Tool: syft\b/i.test(textOf(creator)));
+export const isSpdxFromSyft = (document: Fields): boolean => isOnlyFrom("syft", document);
