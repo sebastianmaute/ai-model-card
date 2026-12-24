@@ -14,7 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Layers
 
-`src/domain` (pure rules, imports nothing from Next.js, Drizzle or Better Auth) → `src/services` (load, apply the rules, write) → pages, `actions.ts` and `route.ts` files (thin). `src/exports`, `src/anchors` and `src/evidence` turn data into files and proofs.
+`src/domain` (pure rules, imports nothing from Next.js, Drizzle or Better Auth) → `src/services` (load, apply the rules, write) → pages, `actions.ts` and `route.ts` files (thin). `src/exports`, `src/anchors` and `src/evidence` turn data into files and proofs. `src/sbom` reads component files, and `src/sources` asks outside services about vulnerabilities, only from `scripts/check-vulnerabilities.ts`.
 
 `src/evidence/check.ts` is also bundled into the offline tool (`tools/`), so nothing it imports may need the database, settings or Next.js.
 
@@ -25,6 +25,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Everything a reviewer sees belongs in `snapshotOf`.** Otherwise it can be changed after approval without anyone noticing. `src/domain/version-state.ts` replays the history, compares it with the stored version, and reports entries that break the rules in `lifecycle.ts`. Change both.
 - **Who may approve** depends on the history: not the owner, the submitter, or anyone who created or edited the version. `factsOf` collects this for `can` and `check` in `lifecycle.ts`. Admins never approve.
 - **Every page and route calls `await requireActor()` itself, and every action runs in `runAsActor`**, since layouts and the proxy do not protect them. Actions must not redirect to the login page, because typed text would be lost. `tests/unit/guards.test.ts` enforces this, and that server actions live in files called `actions.ts`.
+- **Only `summaryOf` decides whether a version has no known vulnerabilities**, and only `noticeOf` turns that into text. Everything that was not checked must stay visible: "nothing found" because nothing was asked is the worst mistake here.
+- **`findings.status` and `has_changed` repeat the result of `stateOf`**, so that lists can count in SQL. Write both with `storedStateOf` after every event and check. `isSeriousInSql` repeats `isSerious`. The integrity check compares them with the history.
+- **Answering findings counts as working on the version** (`WORK_ACTIONS` in `lifecycle.ts`), so whoever did it can neither confirm nor approve.
+- **A new source of vulnerabilities** implements `VulnerabilitySource` in `src/sources/source.ts`. It answers completely or throws a `SourceError`, says "unknown" for what it does not cover, and sends nothing but the `Lookup`. Choose it in `env.ts` and `scripts/check-vulnerabilities.ts`.
+- **Browser code must not reach `node:crypto`**, because its replacement breaks the security policy. In `src/domain/vulnerabilities`, only `ecosystems.ts`, `finding.ts` and `summary.ts` are safe there; from the others import types only.
 - **All times come from the app's clock**, never from the database, so that tests can move it.
 - **The Better Auth admin plugin is not used.** It would add its own endpoints that change users without a history entry. `users.ts` does this instead, and protects the last active admin.
 - **New tables need explicit rights** for `modelcard_app` in a hand-written part of the migration, as in `drizzle/0001_*.sql` and `0004_*.sql`.
@@ -35,4 +40,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - Integration tests use one database per worker and empty it before each test. Browser tests share one database, so use `uniqueName`.
 - `seedVersion` in browser tests writes past the services. Except for `in_review`, such versions have no history, and the integrity check reports them.
+- Tests never contact OSV or CISA. `tests/osv-service.ts` stands in for both.
+- `vulnerability-journey.spec.ts` runs after all other browser tests, because the command it starts checks every version in the shared database.
 - PostgreSQL messages depend on the server's language. Compare error codes.

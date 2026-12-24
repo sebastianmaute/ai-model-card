@@ -6,6 +6,7 @@ An internal web app that documents AI and machine learning models as model cards
 - **Approval** by someone who did not work on the version. Every approval has an expiry date and can have conditions.
 - **History** that can only be added to. A hash chain makes later changes visible.
 - **Exports** as PDF, Markdown, JSON, and as an AI bill of materials in CycloneDX 1.6 and SPDX 3.0.
+- **Known vulnerabilities** in the software that a version runs with, what the owner says about them, and who confirmed it.
 - **Evidence packages** that an auditor can check without this app.
 
 ## Set up
@@ -30,7 +31,7 @@ The admin adds everyone else on the **Users** page.
 |---|---|
 | Viewer | Read and export everything |
 | Model owner | Also create models, edit and submit their own |
-| Approver | Read, and approve or reject what they did not work on |
+| Approver | Read, and approve or reject what they did not work on, and confirm answers about vulnerabilities |
 | Admin | Manage users and all models, but never approve |
 
 ## Run in production
@@ -51,6 +52,35 @@ pnpm start
   ```
   pg_dump -U postgres -Fc -f modelcard.dump modelcard
   ```
+
+## Check for known vulnerabilities (optional)
+
+A version can list the software it runs with. A daily command then asks [OSV.dev](https://osv.dev) for known vulnerabilities in it, and marks those that [CISA](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) lists as exploited.
+
+1. **List the components.** While a version is a draft, its owner uploads a file on the **Components** page, or adds packages by hand. The file can be CycloneDX or SPDX 2.2/2.3, as JSON, with up to 5 MB and 5,000 packages. [Syft](https://github.com/anchore/syft) and [Trivy](https://trivy.dev) create it from a container image or folder:
+
+   ```
+   syft IMAGE -o cyclonedx-json > components.json
+   trivy image --format cyclonedx --output components.json IMAGE
+   ```
+
+   A preview shows what will be saved, which names would be sent, and what cannot be checked and why.
+
+2. **Switch the check on** in `.env`:
+
+   | Setting | Effect |
+   |---|---|
+   | `VULNERABILITY_SOURCE=osv` | Switches the check on. It is off by default |
+   | `VULNERABILITY_PRIVATE_PACKAGES=@our-company/*` | Names of your own packages, which are never sent. `*` stands for any text |
+   | `VULNERABILITY_PUBLIC_MIRRORS=https://…` | Internal mirrors that only pass on public packages. Packages from any other internal address count as private |
+
+3. **Run `pnpm check-vulnerabilities` every day**, for example with the Windows Task Scheduler, after `pnpm anchor-history`. It exits with 1 if a source failed. Then nothing is changed, and after three days without a complete check, the pages say "Check out of date".
+
+**What leaves the network:** for each package its ecosystem, name and version, for Linux packages those of the source package together with the release. OSV also sees your address. Names of models and people are never sent. Only the command connects to OSV and CISA, not the web app. Before you switch it on, look through the names in the preview for internal ones that no pattern covers.
+
+**Who does what:** findings that are critical, high, of unknown severity, exploited or malicious need an answer. The model's owner or an admin answers "Affected", "Not affected" or "Fixed" with a reason. For these findings, the last two only count once an approver who did not work on the version has confirmed them. Problems of the model itself, such as a prompt injection, can be added by hand and are answered in the same way. A version with unanswered findings can still be approved, and the approval records which ones were open.
+
+"No known vulnerabilities" only appears after a complete check in the last three days that covered every component, and if no answer is missing or out of date.
 
 ## Prove that the history is genuine
 
@@ -129,6 +159,11 @@ Articles 19 and 26 of the EU AI Act ask for logs of high-risk systems to be kept
 - The text of a draft is not protected by the history until it is submitted.
 - The integrity check does not notice if someone gives a user another role directly in the database.
 - The app shows who signed a timestamp, but does not decide whether you should trust them. Set `TIMESTAMP_CERTIFICATES` for that. It also does not look up Bitcoin blocks: compare the merkle root yourself.
+- The vulnerability check only finds published advisories. Those for models and proprietary software are mostly missing.
+- The app cannot know whether a component list matches what is really running.
+- A component list can only change in a draft. To check a version that was approved without one, create a new version.
+- OSV does not say whether it knows a package. A misspelt name looks the same as a package without vulnerabilities.
+- Packages of Red Hat, SUSE and other RPM-based systems, and Linux releases that OSV does not know, count as not checked.
 - PDF exports show Latin, Greek and Cyrillic letters. Others, such as Chinese characters and emoji, appear as boxes. All other formats contain them.
 
 ## Develop
@@ -142,4 +177,4 @@ Articles 19 and 26 of the EU AI Act ask for logs of high-risk systems to be kept
 
 The tests create their own databases `modelcard_test_1` to `modelcard_test_4` and `modelcard_e2e`, and never touch `modelcard`.
 
-The design is in [docs/superpowers/specs](docs/superpowers/specs/2026-12-24-model-registry-design.md). Some files were adapted from AI PM Cockpit 1.23.1 (EUPL-1.2) and say so in their first line. The font in `assets/` has its own licence next to it.
+The design is in [docs/superpowers/specs](docs/superpowers/specs/2026-12-24-model-registry-design.md), and that of the vulnerability checks [next to it](docs/superpowers/specs/2026-12-24-vulnerability-registers-design.md). Some files were adapted from AI PM Cockpit 1.23.1 (EUPL-1.2) and say so in their first line. The font in `assets/` has its own licence next to it.
