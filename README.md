@@ -54,6 +54,24 @@ pnpm start
   pg_dump -U postgres -Fc -f modelcard.dump modelcard
   ```
 
+### Update
+
+1. Back up the database, `.env` and the signing key as above.
+2. Stop the app. `pnpm build` replaces files that a running app needs, and an old app may not fit the new tables.
+3. Get the new version, and compare `.env.example` with your `.env` for new settings.
+4. Set `DATABASE_OWNER_URL`, and run:
+
+   ```
+   pnpm install --frozen-lockfile
+   pnpm db:migrate
+   pnpm build
+   ```
+
+5. Remove `DATABASE_OWNER_URL` again, and start the app with `pnpm start`.
+6. Run `pnpm verify-history`, and compare the result with output that you saved before. If you use evidence packages, also run `pnpm build:tool` and give auditors the new file.
+
+If something goes wrong, stop the app and restore the backup together with the old version.
+
 ## Check for known vulnerabilities (optional)
 
 A version can list the software it runs with. A daily command then asks [OSV.dev](https://osv.dev) for known vulnerabilities in it, and marks those that [CISA](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) lists as exploited.
@@ -77,11 +95,11 @@ A version can list the software it runs with. A daily command then asks [OSV.dev
 
 3. **Run `pnpm check-vulnerabilities` every day**, for example with the Windows Task Scheduler, after `pnpm anchor-history`. It exits with 1 if a source failed. Then nothing is changed, and after three days without a complete check, the pages say "Check out of date".
 
-**What leaves the network:** for each package its ecosystem, name and version (npm and Go names also in lower case), for Linux packages those of the source package together with the release. OSV also sees your address. Names of models and people are never sent. Only the command connects to OSV and CISA, not the web app. Before you switch it on, look through the names in the preview for internal ones that no pattern covers. The app recognises packages from a private repository only if the file names it, and not every tool does that.
+**What leaves the network:** for each package its ecosystem, name and version (npm, Go and RubyGems names also in lower case), for Linux packages those of the source package together with the release. OSV also sees your address. Names of models and people are never sent. Only the command connects to OSV and CISA, not the web app. Before you switch it on, look through the names in the preview for internal ones that no pattern covers. The app recognises packages from a private repository only if the file names it, and not every tool does that. An `https` address on an unknown host is not enough, because tools also write home pages there.
 
 **Who does what:** findings that are critical, high, of unknown severity, exploited or malicious need an answer. The model's owner or an admin answers "Affected", "Not affected" or "Fixed" with a reason. For these findings, the last two only count once an approver who did not work on the version has confirmed them. Problems of the model itself, such as a prompt injection, can be added by hand and are answered in the same way. A version with unanswered findings can still be approved, and the approval records which ones were open.
 
-"No known vulnerabilities" only appears after a complete check in the last three days that covered every component, and if no answer is missing or out of date.
+"No known vulnerabilities" only appears after a complete check in the last three days that covered every component, and if no answer is missing or out of date. If findings were answered as not affected or fixed, it says "No open vulnerabilities" and how many, because OSV still reports them.
 
 ## Prove that the history is genuine
 
@@ -178,6 +196,7 @@ Articles 19 and 26 of the EU AI Act ask for logs of high-risk systems to be kept
 - History cannot be changed, so personal data in it cannot be erased. Do not write personal data into reasons and conditions. Every approval also keeps the name of the approver.
 - The text of a draft is not protected by the history until it is submitted.
 - The integrity check does not notice if someone gives a user another role directly in the database.
+- The integrity check compares answers about vulnerabilities with the history, but not everything the last check found. If someone hides a finding directly in the database, only the next `pnpm check-vulnerabilities` brings it back.
 - The app shows who signed a timestamp, but an admin has to decide whether to trust them. It also does not look up Bitcoin blocks: compare the merkle root yourself.
 - The vulnerability check only finds published advisories. Those for models and proprietary software are mostly missing.
 - The app cannot know whether a component list matches what is really running.
