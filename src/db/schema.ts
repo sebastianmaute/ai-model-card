@@ -309,6 +309,8 @@ export const historyEntries = pgTable(
   },
   (t) => [
     uniqueIndex("history_entries_seq").on(t.seq),
+    // The integrity check starts with entry 1.
+    check("history_entries_seq_positive", sql`${t.seq} >= 1`),
     uniqueIndex("history_entries_prev_hash").on(t.prevHash),
     index("history_entries_version").on(t.versionId),
     index("history_entries_subject_user").on(t.subjectUserId),

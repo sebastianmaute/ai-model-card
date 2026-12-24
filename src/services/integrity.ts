@@ -1,9 +1,10 @@
-import { asc, gt } from "drizzle-orm";
+import { asc, gt, lt } from "drizzle-orm";
+import { z } from "zod";
 import type { Db, DbOrTx } from "@/db/client";
 import { historyEntries, type AccountSnapshot } from "@/db/schema";
 import { GENESIS_HASH, contentHash, findBreaks, type ChainPosition } from "@/domain/chain";
 import { PermissionDenied } from "@/domain/errors";
-import type { Actor } from "@/domain/lifecycle";
+import { ROLES, type Actor } from "@/domain/lifecycle";
 import { differences, stateAfter, type VersionState } from "@/domain/version-state";
 import { describeCertificate } from "@/evidence/certificate";
 import { checkAnchors, readAnchors, type AnchoredEntry, type ExpectedSigners } from "./anchors";
@@ -49,12 +50,31 @@ function compareSaved({ seq, hash }: ChainPosition, current: string | undefined)
 
 type Entry = typeof historyEntries.$inferSelect;
 
-/** Everyone who is an active admin after this entry. */
-function adminsAfter(admins: ReadonlySet<string>, { action, subjectUserId, snapshot }: Entry): ReadonlySet<string> {
-  if (subjectUserId === null || (action !== "create_user" && action !== "update_user")) return admins;
-  const { role, isActive } = snapshot as AccountSnapshot;
+const accountShape = z.object({ role: z.enum(ROLES), isActive: z.boolean() });
+
+const isAboutAccount = ({ action }: Entry): boolean => action === "create_user" || action === "update_user";
+
+/** Null if someone changed the entry past the app, so that it is no longer usable. */
+const readAccount = (snapshot: unknown): AccountSnapshot | null => accountShape.safeParse(snapshot).data ?? null;
+
+/** Everyone who is an active admin after this entry. Nobody becomes one through a damaged entry. */
+function adminsAfter(admins: ReadonlySet<string>, entry: Entry): ReadonlySet<string> {
+  const { subjectUserId, snapshot } = entry;
+  if (subjectUserId === null || !isAboutAccount(entry)) return admins;
+  const account = readAccount(snapshot);
   const others = [...admins].filter((id) => id !== subjectUserId);
-  return new Set(role === "admin" && isActive ? [...others, subjectUserId] : others);
+  return new Set(account?.role === "admin" && account.isActive ? [...others, subjectUserId] : others);
+}
+
+function accountProblems(entry: Entry): string[] {
+  if (!isAboutAccount(entry) || readAccount(entry.snapshot)) return [];
+  return [`Entry ${entry.seq} contains an account that cannot be read.`];
+}
+
+/** Pages show these entries like all others, but no other entry continues them. */
+async function entriesBeforeFirst(db: DbOrTx): Promise<string[]> {
+  const entries = await db.select({ seq: historyEntries.seq }).from(historyEntries).where(lt(historyEntries.seq, 1));
+  return entries.map(({ seq }) => `Entry ${seq} does not belong to the chain, which begins with entry 1.`);
 }
 
 function isReadable(certificate: string): boolean {
@@ -110,7 +130,7 @@ export async function verifyHistory(
     async (tx) => {
       const states = new Map<string, VersionState>();
       const findings = new Map<string, ReturnType<typeof withEntry>>();
-      const problems: string[] = [];
+      const problems = await entriesBeforeFirst(tx);
       const anchors = await readAnchors(tx);
       const wanted = new Set([...anchors.map((anchor) => anchor.seq), ...(saved ? [saved.seq] : [])]);
       const found = new Map<number, AnchoredEntry>();
@@ -128,7 +148,7 @@ export async function verifyHistory(
         const links = batch.map((entry) => ({ ...entry, contentHash: contentHash(contentOf(entry)) }));
         problems.push(...findBreaks(links, position));
         for (const entry of batch) {
-          problems.push(...settingsProblems(admins, entry));
+          problems.push(...accountProblems(entry), ...settingsProblems(admins, entry));
           admins = adminsAfter(admins, entry);
           if (entry.at > newestTime) newestTime = entry.at;
           if (wanted.has(entry.seq)) found.set(entry.seq, { hash: entry.hash, newestTime });

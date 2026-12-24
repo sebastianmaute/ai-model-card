@@ -1,0 +1,1 @@
+ALTER TABLE "history_entries" ADD CONSTRAINT "history_entries_seq_positive" CHECK ("history_entries"."seq" >= 1);

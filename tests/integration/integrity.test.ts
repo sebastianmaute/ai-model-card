@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { historyEntries, modelVersions, models } from "@/db/schema";
 import { GENESIS_HASH } from "@/domain/chain";
 import { PermissionDenied } from "@/domain/errors";
@@ -9,7 +9,7 @@ import { createVersion, getVersion } from "@/services/registry";
 import { snapshotOf } from "@/services/snapshot";
 import { createUser, setPassword, updateUser } from "@/services/users";
 import { reject, reopen, retire, withdraw } from "@/services/workflow";
-import { db, makeApproved, makeDraft, makeUser, ownerPool, submitDraft } from "./helpers";
+import { db, makeAdmin, makeApproved, makeDraft, makeUser, ownerPool, submitDraft } from "./helpers";
 
 /** What someone with full access to the database could do. */
 const tamper = (statement: string) =>
@@ -168,3 +168,40 @@ test("saved command output shows whether the newest entries were removed", async
     "Entry 9 from the saved output is missing.",
   ]);
 });
+
+const LIMIT = "history_entries_seq_positive";
+
+test.each([0, -1])("an entry before the first one is reported, although nothing points to it: %i", async (seq) => {
+  const { approver, versionId } = await makeApproved();
+  const { model } = await getVersion(db, versionId);
+  const insert = () =>
+    ownerPool.query(
+      `INSERT INTO history_entries (seq, model_id, version_id, actor_id, action, at, prev_hash, hash)
+       VALUES ($1, $2, $3, $4, 'edit', now(), 'x', 'y')`,
+      [seq, model.id, versionId, approver.id],
+    );
+  await expect(insert()).rejects.toMatchObject({ constraint: LIMIT });
+
+  // Someone with full access can remove the limit first.
+  await ownerPool.query(`ALTER TABLE history_entries DROP CONSTRAINT ${LIMIT}`);
+  onTestFinished(async () => {
+    await tamper("DELETE FROM history_entries WHERE seq < 1");
+    await ownerPool.query(`ALTER TABLE history_entries ADD CONSTRAINT ${LIMIT} CHECK (seq >= 1)`);
+  });
+  await insert();
+  expect((await verifyHistory(db)).problems).toEqual([`Entry ${seq} does not belong to the chain, which begins with entry 1.`]);
+});
+
+test.each(["NULL", "'{}'", `'{"role": "king", "isActive": true}'`])(
+  "a damaged account is reported, and does not stop the check: %s",
+  async (snapshot) => {
+    await makeAdmin();
+    await makeApproved();
+    await tamper(`UPDATE history_entries SET snapshot = ${snapshot} WHERE seq = 1;
+      UPDATE history_entries SET conditions = 'none' WHERE action = 'approve'`);
+    const { problems } = await verifyHistory(db);
+    expect(problems).toContain("Entry 1 contains an account that cannot be read.");
+    expect(problems).toContain("Entry 1 was changed after it was written.");
+    expect(problems.join()).toContain("Entry 5 was changed");
+  },
+);
