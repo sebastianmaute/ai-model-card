@@ -9,7 +9,8 @@ import { createTimestampService, refusedTimestamp } from "../timestamp-service";
 const HASH = "ab".repeat(32);
 
 test("a timestamp names its time and signer", async () => {
-  const answer = await createTimestampService();
+  const validTo = new Date("2040-01-02T03:04:05Z");
+  const answer = await createTimestampService({ validTo });
   const time = new Date(Math.floor(Date.now() / 1000) * 1000);
   const server = await startServer(async ({ body }) => ({ body: await answer(body, time) }));
   const proof = await requestTimestamp(server.url, HASH);
@@ -18,6 +19,7 @@ test("a timestamp names its time and signer", async () => {
     signer: "Test Timestamp Service",
     issuer: "Test CA",
     fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
+    expires: validTo,
   });
   const [request] = server.requests;
   expect(request.headers["content-type"]).toBe("application/timestamp-query");

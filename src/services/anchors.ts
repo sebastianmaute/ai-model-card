@@ -11,17 +11,23 @@ import type { Env } from "@/lib/env";
 const OPENTIMESTAMPS = "OpenTimestamps";
 const SHOWN_PROOFS = 100;
 
+/** Fingerprints of the only certificates that timestamps may have, or `null` if any may. */
+export type ExpectedSigners = readonly string[] | null;
+
 export type AnchorSettings = Readonly<{
   timestampUrl: string | null;
-  /** Fingerprints of the only certificates that timestamps may have. Empty if any may. */
-  timestampSigners?: readonly string[];
+  timestampSigners?: ExpectedSigners;
   blockchain: Readonly<{ calendars: readonly string[]; isTrusted: (calendar: string) => boolean }> | null;
 }>;
+
+/** An empty list on the server means that nothing is set there. */
+export const expectedSigners = ({ TIMESTAMP_CERTIFICATES }: Pick<Env, "TIMESTAMP_CERTIFICATES">): ExpectedSigners =>
+  TIMESTAMP_CERTIFICATES.length > 0 ? TIMESTAMP_CERTIFICATES : null;
 
 export function anchorSettings(env: Env): AnchorSettings {
   return {
     timestampUrl: env.TIMESTAMP_URL || null,
-    timestampSigners: env.TIMESTAMP_CERTIFICATES,
+    timestampSigners: expectedSigners(env),
     blockchain:
       env.BLOCKCHAIN_ANCHORING === "opentimestamps"
         ? { calendars: PUBLIC_CALENDARS, isTrusted: isPublicCalendar }
@@ -47,12 +53,12 @@ type StoredAnchor = typeof historyAnchors.$inferSelect;
 export async function requestFromSigner(
   url: string,
   content: string | Uint8Array,
-  signers: readonly string[],
+  signers: ExpectedSigners,
 ): Promise<Buffer> {
   const proof = await requestTimestamp(url, content);
   const timestamp = await readTimestamp(proof, content);
   const { fingerprint } = timestamp;
-  if (signers.length > 0 && !signers.includes(fingerprint)) {
+  if (signers !== null && !signers.includes(fingerprint)) {
     throw new ProofError(`The timestamp was signed with an unexpected certificate: ${fingerprint}`);
   }
   if (!isCurrent(timestamp, new Date())) {
@@ -61,7 +67,7 @@ export async function requestFromSigner(
   return proof;
 }
 
-function servicesOf({ timestampUrl, timestampSigners = [], blockchain }: AnchorSettings): Service[] {
+function servicesOf({ timestampUrl, timestampSigners = null, blockchain }: AnchorSettings): Service[] {
   return [
     ...(timestampUrl
       ? [
@@ -175,12 +181,12 @@ export type Proof = Readonly<{
   provenAt: Date | null;
 }>;
 
-function signerState(fingerprint: string, signers: readonly string[]): ProofState {
-  if (signers.length === 0) return "signerUnchecked";
+function signerState(fingerprint: string, signers: ExpectedSigners): ProofState {
+  if (signers === null) return "signerUnchecked";
   return signers.includes(fingerprint) ? "confirmed" : "unexpected";
 }
 
-async function describe(anchor: StoredAnchor, signers: readonly string[]): Promise<Proof> {
+async function describe(anchor: StoredAnchor, signers: ExpectedSigners): Promise<Proof> {
   const { seq, hash, method, provider } = anchor;
   const proof = { seq, method, provider, provenAt: null };
   try {
@@ -199,7 +205,7 @@ async function describe(anchor: StoredAnchor, signers: readonly string[]): Promi
   }
 }
 
-export async function listProofs(db: Db, actor: Actor, signers: readonly string[] = []): Promise<Proof[]> {
+export async function listProofs(db: Db, actor: Actor, signers: ExpectedSigners = null): Promise<Proof[]> {
   if (actor.role !== "admin" && actor.role !== "approver") throw new PermissionDenied();
   const newest = await db
     .select()
@@ -222,7 +228,7 @@ export type AnchoredEntry = Readonly<{ hash: string; newestTime: Date }>;
 export async function checkAnchors(
   anchors: readonly StoredAnchor[],
   entries: ReadonlyMap<number, AnchoredEntry>,
-  signers: readonly string[],
+  signers: ExpectedSigners,
 ): Promise<string[]> {
   const problems: string[] = [];
   for (const anchor of anchors) {

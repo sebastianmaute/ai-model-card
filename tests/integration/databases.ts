@@ -2,7 +2,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client } from "pg";
 
-export const TEST_DATABASE_COUNT = 4;
+export const TEST_DATABASE_COUNT = 8;
 
 export const E2E_DATABASE = "modelcard_e2e";
 

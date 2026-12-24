@@ -1,7 +1,7 @@
 import type { KeyObject } from "node:crypto";
 import { readCertificates } from "@/evidence/certificate";
 import { readSigningKey } from "@/evidence/signing";
-import { requestFromSigner } from "@/services/anchors";
+import { expectedSigners, requestFromSigner } from "@/services/anchors";
 import type { Signer } from "@/services/evidence";
 import { env } from "./env";
 
@@ -19,13 +19,13 @@ export function evidenceKey(): KeyObject | null {
 export function evidenceSigner(): Signer | null {
   const key = evidenceKey();
   if (key === null) return null;
-  const { EVIDENCE_CERTIFICATE_FILE, TIMESTAMP_URL, TIMESTAMP_CERTIFICATES } = env();
+  const { EVIDENCE_CERTIFICATE_FILE, TIMESTAMP_URL } = env();
   const certificates = EVIDENCE_CERTIFICATE_FILE === "" ? [] : readCertificates(EVIDENCE_CERTIFICATE_FILE, key);
   // Without a certificate nothing expires, so the app does not need to contact anyone.
   const needsTimestamp = certificates.length > 0 && TIMESTAMP_URL !== "";
   return {
     key,
     certificates,
-    timestamp: needsTimestamp ? (signature) => requestFromSigner(TIMESTAMP_URL, signature, TIMESTAMP_CERTIFICATES) : null,
+    timestamp: needsTimestamp ? (signature) => requestFromSigner(TIMESTAMP_URL, signature, expectedSigners(env())) : null,
   };
 }

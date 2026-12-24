@@ -16,10 +16,11 @@ function named(commonName: string): pkijs.RelativeDistinguishedNames {
   });
 }
 
-type ServiceOptions = Readonly<{ usage?: string; validFrom?: Date; validTo?: Date }>;
+type ServiceOptions = Readonly<{ name?: string; usage?: string; validFrom?: Date; validTo?: Date }>;
 
 /** A small RFC 3161 service with its own certificate, for tests only. */
 export async function createTimestampService({
+  name = "Test Timestamp Service",
   usage = TIMESTAMPING,
   validFrom = new Date(Date.now() - DAY_MS),
   validTo = new Date(Date.now() + DAY_MS),
@@ -28,7 +29,7 @@ export async function createTimestampService({
   const keys = (await webcrypto.subtle.generateKey(algorithm, true, ["sign", "verify"])) as CryptoKeyPair;
   const certificate = new pkijs.Certificate({ version: 2, serialNumber: new asn1js.Integer({ value: 1 }) });
   certificate.issuer = named("Test CA");
-  certificate.subject = named("Test Timestamp Service");
+  certificate.subject = named(name);
   certificate.notBefore.value = validFrom;
   certificate.notAfter.value = validTo;
   certificate.extensions = [

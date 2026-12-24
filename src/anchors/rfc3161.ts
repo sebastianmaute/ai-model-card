@@ -20,6 +20,8 @@ export type Timestamp = Readonly<{
   issuer: string;
   /** SHA-256 of the signer's certificate. */
   fingerprint: string;
+  /** The end of the signer's certificate. */
+  expires: Date;
 }>;
 
 /** Clocks differ a little, so an entry may seem slightly newer than the timestamp that covers it. */
@@ -91,6 +93,7 @@ async function check({ signed, info }: Opened, content: Content): Promise<Timest
     signer: nameOf(subject),
     issuer: nameOf(issuer),
     fingerprint: sha256Of(new Uint8Array(signerCertificate.toSchema().toBER())).toString("hex"),
+    expires: notAfter.value,
   };
 }
 

@@ -5,7 +5,7 @@ import { GENESIS_HASH, contentHash, findBreaks, type ChainPosition } from "@/dom
 import { PermissionDenied } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
 import { differences, stateAfter, type VersionState } from "@/domain/version-state";
-import { checkAnchors, readAnchors, type AnchoredEntry } from "./anchors";
+import { checkAnchors, readAnchors, type AnchoredEntry, type ExpectedSigners } from "./anchors";
 import { listHashes } from "./component-rows";
 import { findingDifferences, withEntry, type RecordedFindings } from "./finding-integrity";
 import { contentOf } from "./history";
@@ -19,8 +19,7 @@ export type IntegrityReport = Readonly<{ entries: number; headHash: string; prob
 
 type Options = Readonly<{
   batchSize?: number;
-  /** Fingerprints of the only certificates that timestamps may have. Empty if any may. */
-  timestampSigners?: readonly string[];
+  timestampSigners?: ExpectedSigners;
   /** The newest entry from earlier output of a command, kept where nobody can change it. */
   saved?: ChainPosition;
 }>;
@@ -87,7 +86,7 @@ async function checkVersions(
 /** Recalculates the whole chain, and compares every version and outside proof with it. */
 export async function verifyHistory(
   db: Db,
-  { batchSize = BATCH_SIZE, timestampSigners = [], saved }: Options = {},
+  { batchSize = BATCH_SIZE, timestampSigners = null, saved }: Options = {},
 ): Promise<IntegrityReport> {
   return db.transaction(
     async (tx) => {

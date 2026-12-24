@@ -8,7 +8,7 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   test: {
     // Matches TEST_DATABASE_COUNT in tests/integration/databases.ts: one database per worker.
-    maxWorkers: 4,
+    maxWorkers: 8,
     coverage: {
       provider: "v8",
       include: ["src/domain/**", "src/services/**", "src/exports/**", "src/anchors/**", "src/evidence/**"],

@@ -176,7 +176,7 @@ Articles 19 and 26 of the EU AI Act ask for logs of high-risk systems to be kept
 | `pnpm test:coverage` | Unit and integration tests with a coverage report |
 | `pnpm db:generate --name NAME` | New migration after a change in `src/db/` |
 
-The tests create their own databases `modelcard_test_1` to `modelcard_test_4` and `modelcard_e2e`, and never touch `modelcard`.
+The tests create their own databases `modelcard_test_1` to `modelcard_test_8` and `modelcard_e2e`, and never touch `modelcard`.
 
 The design is in [docs/superpowers/specs](docs/superpowers/specs/2026-12-24-model-registry-design.md), and that of the vulnerability checks [next to it](docs/superpowers/specs/2026-12-24-vulnerability-registers-design.md).
 

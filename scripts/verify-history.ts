@@ -1,6 +1,7 @@
 import { createDb } from "@/db/client";
 import type { ChainPosition } from "@/domain/chain";
 import { env } from "@/lib/env";
+import { expectedSigners } from "@/services/anchors";
 import { verifyHistory } from "@/services/integrity";
 
 class UsageError extends Error {}
@@ -19,7 +20,7 @@ async function main(): Promise<void> {
   const { db, pool } = createDb(env().DATABASE_URL);
   try {
     const { entries, headHash, problems } = await verifyHistory(db, {
-      timestampSigners: env().TIMESTAMP_CERTIFICATES,
+      timestampSigners: expectedSigners(env()),
       saved,
     });
     console.log(`${entries} entries checked. Newest entry: ${entries}:${headHash}`);

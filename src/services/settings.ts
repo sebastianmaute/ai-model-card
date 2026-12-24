@@ -3,14 +3,17 @@ import { users } from "@/db/auth-schema";
 import type { Db, DbOrTx, Tx } from "@/db/client";
 import { historyEntries, type SettingsSnapshot } from "@/db/schema";
 import { canonicalJson } from "@/domain/chain";
-import { PermissionDenied } from "@/domain/errors";
+import { PermissionDenied, ValidationFailed } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
+import type { Env } from "@/lib/env";
 import { record } from "./history";
 import { SETTINGS_LOCK } from "./locks";
 
 export const SETTINGS_HISTORY_LIMIT = 100;
 
 export type AppSettings = SettingsSnapshot["settings"];
+/** The same settings in `.env`. Each one that is set there wins. */
+export type ServerSettings = Pick<Env, "TIMESTAMP_URL" | "TIMESTAMP_CERTIFICATES" | "EVIDENCE_CERTIFICATE_FILE">;
 export type SettingsHistoryRow = Readonly<{ id: string; at: Date; actorName: string | null; settings: AppSettings }>;
 
 export const NO_SETTINGS: AppSettings = { timestampUrl: null, trustedSigners: null, certificates: [] };
@@ -33,6 +36,10 @@ export async function storedSettings(db: DbOrTx): Promise<AppSettings> {
 
 export function requireAdmin(actor: Actor): void {
   if (actor.role !== "admin") throw new PermissionDenied();
+}
+
+export function refuseIfOnServer(isOnServer: boolean): void {
+  if (isOnServer) throw new ValidationFailed({}, "This is set on the server.");
 }
 
 /** Keeps the account as it is until the change is saved. */
