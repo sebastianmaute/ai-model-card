@@ -73,6 +73,28 @@ test("many lookups are split into batches, and every page is read", async () => 
   expect(sizes.toSorted((a, b) => b - a)).toEqual([500, 500, 201, 1, 1]);
 });
 
+test.each([
+  ["npm", "Lodash", "lodash"],
+  ["npm", "Haraka", "Haraka"],
+  ["Go", "GitHub.com/gin-gonic/gin", "github.com/gin-gonic/gin"],
+  ["Go", "github.com/BurntSushi/toml", "github.com/BurntSushi/toml"],
+])("%s package %s is found although the source only knows %s", async (ecosystem, name, known) => {
+  const { source } = await start({ packages: { [`${ecosystem} ${known} 1.0.0`]: ["GHSA-1"] } });
+  const lookup = { ecosystem, name, version: "1.0.0" };
+  const answer = await source.find([lookup]);
+  expect([...answer.keys()]).toEqual([lookupKey(lookup)]);
+  expect(answer.get(lookupKey(lookup))).toMatchObject([{ id: "GHSA-1" }]);
+});
+
+test("an advisory listed under both spellings is one entry, and each spelling asked about gets an answer", async () => {
+  const names = ["Lodash", "lodash"];
+  const lookups = names.map((name) => ({ ecosystem: "npm", name, version: "1.0.0" }));
+  const { source } = await start({ packages: { "npm Lodash 1.0.0": ["GHSA-1"], "npm lodash 1.0.0": ["GHSA-1", "GHSA-2"] } });
+  const answer = await source.find(lookups);
+  expect(answer.size).toBe(2);
+  for (const lookup of lookups) expect(answer.get(lookupKey(lookup))).toHaveLength(2);
+});
+
 test("a Linux release that the source does not know is unknown, not clean", async () => {
   const mantic = { ...openssl, ecosystem: "Ubuntu:23.10" };
   const { source } = await start({ packages: { "Debian:12 openssl 3.0.11-1": ["DEBIAN-CVE-1"] } });

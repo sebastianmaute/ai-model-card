@@ -92,6 +92,13 @@ const releaseTest = (ecosystem: string): Lookup => ({
   version: ecosystem.startsWith("Alpine") ? "1.0.0-r0" : "1.0.0-1",
 });
 
+/** OSV tells "Lodash" and "lodash" apart in these, and answers the wrong one with "nothing found". */
+const CASE_SENSITIVE = ["npm", "Go"];
+
+/** Files and people do not always write names as OSV does, and most of the real ones are in lower case. */
+const spellingsOf = (lookup: Lookup): Lookup[] =>
+  CASE_SENSITIVE.includes(lookup.ecosystem) ? distinct([lookup, { ...lookup, name: lookup.name.toLowerCase() }]) : [lookup];
+
 const distinct = (lookups: readonly Lookup[]): Lookup[] => [
   ...new Map(lookups.map((lookup) => [lookupKey(lookup), lookup])).values(),
 ];
@@ -101,8 +108,10 @@ async function find(lookups: readonly Lookup[], addresses: Addresses, delays: Re
   if (wanted.length === 0) return new Map();
   const ask: Ask = (path, init = {}) => requestJson(SERVICE, `${addresses.osv}${path}`, init, delays);
   const tests = [...new Set(wanted.filter(isLinux).map(({ ecosystem }) => ecosystem))].map(releaseTest);
-  const found = await findIds(ask, distinct([...wanted, ...tests]));
-  const idsFor = (lookup: Lookup): string[] => [...(found.get(lookupKey(lookup)) ?? [])];
+  const found = await findIds(ask, distinct([...wanted.flatMap(spellingsOf), ...tests]));
+  const idsFor = (lookup: Lookup): string[] => [
+    ...new Set(spellingsOf(lookup).flatMap((spelling) => [...(found.get(lookupKey(spelling)) ?? [])])),
+  ];
   const unknownReleases = new Set(tests.filter((test) => idsFor(test).length === 0).map(({ ecosystem }) => ecosystem));
   const advisories = await readAdvisories(ask, [...new Set(wanted.flatMap(idsFor))]);
   const exploited = await readExploited(addresses.kev, delays);
