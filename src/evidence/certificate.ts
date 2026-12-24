@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import * as pkijs from "pkijs";
 import { ProofError } from "@/anchors/proof-error";
 import { nameOf, readTimestamp, type Timestamp } from "@/anchors/rfc3161";
-import { failed, isSameFingerprint, note, passed, quoted, type CheckOptions, type Finding } from "./findings";
+import { failed, isSameFingerprint, note, passed, quoted, signerFinding, type CheckOptions, type Finding } from "./findings";
 import type { Signature } from "./format";
 import { fingerprintOf } from "./signing";
 
@@ -96,13 +96,16 @@ function isFor(pem: string, name: string): boolean {
 
 type SignatureTime = Readonly<{ timestamp: Timestamp | null; findings: readonly Finding[] }>;
 
-async function readSignatureTime({ sig, timestamps = [] }: Signature): Promise<SignatureTime> {
+async function readSignatureTime(
+  { sig, timestamps = [] }: Signature,
+  signers: readonly string[] = [],
+): Promise<SignatureTime> {
   const [stored] = timestamps;
   if (!stored) return { timestamp: null, findings: [] };
   try {
     const timestamp = await readTimestamp(Buffer.from(stored.data, "base64"), Buffer.from(sig, "base64"));
     const text = `The signature already existed at ${timestamp.at.toISOString()}, according to a timestamp by ${quoted(timestamp.signer)}.`;
-    return { timestamp, findings: [passed(text)] };
+    return { timestamp, findings: [passed(text), signerFinding(timestamp, signers)] };
   } catch (error) {
     if (!(error instanceof ProofError)) throw error;
     return { timestamp: null, findings: [failed(`The timestamp of the signature is wrong. ${error.message}`)] };
@@ -141,7 +144,7 @@ async function checkSigner(
 
 /** Checks everything that is stored next to the signature. The signature itself must be correct already. */
 export async function checkSignature(signature: Signature, key: KeyObject, options: CheckOptions): Promise<Finding[]> {
-  const { timestamp, findings } = await readSignatureTime(signature);
+  const { timestamp, findings } = await readSignatureTime(signature, options.timestampSigners);
   const { ca, signer } = options;
   if (signature.certificate === undefined) {
     const isExpected = ca !== undefined && signer !== undefined;

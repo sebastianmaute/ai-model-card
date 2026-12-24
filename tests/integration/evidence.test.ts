@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { build } from "esbuild";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { POST } from "@/app/(app)/versions/[id]/evidence/route";
-import { readTimestamp } from "@/anchors/rfc3161";
+import { readTimestamp, requestTimestamp } from "@/anchors/rfc3161";
 import { historyAnchors, historyEntries } from "@/db/schema";
 import { NotFound } from "@/domain/errors";
 import { checkEvidence, type Finding } from "@/evidence/check";
@@ -241,7 +241,7 @@ test("tool runs alone", async () => {
   // Without a fingerprint anyone could have signed, so this must not look like a success.
   expect(await run(envelope)).toMatchObject({ code: 2, stdout: expect.stringContaining("not checked who signed") });
   expect((await run(envelope)).stdout).not.toContain("All checks passed");
-  expect(await run(envelope, "--key", fingerprint, "--timestamp-cert", "0".repeat(64))).toMatchObject({ code: 0 });
+  expect(await run(envelope, "--key", fingerprint, "--timestamp-cert", "0".repeat(64))).toMatchObject({ code: 1 });
   // A company certificate can replace the fingerprint, but only together with the expected name.
   const ca = await createCa(undefined, ALWAYS);
   writeFileSync(join(folder, "ca.pem"), ca.pem);
@@ -265,11 +265,24 @@ const timestampsAt = async (time: () => Date, options = {}) => {
   return startServer(async ({ body }) => ({ body: await answer(body, time()) }));
 };
 
+/** Stores a proof for the newest entry past the services. */
+async function insertAnchor(method: "rfc3161" | "opentimestamps", prove: (hash: string) => Promise<Buffer>): Promise<void> {
+  const [{ seq, hash }] = await db.select().from(historyEntries).orderBy(desc(historyEntries.seq)).limit(1);
+  const proof = (await prove(hash)).toString("base64");
+  await db.insert(historyAnchors).values({ seq, hash, proof, method, provider: "127.0.0.1", createdAt: new Date() });
+}
+
+test("a stored blockchain proof that cannot be read does not stop evidence packages", async () => {
+  const { versionId } = await makeApproved();
+  await insertAnchor("opentimestamps", async () => Buffer.from("damaged"));
+  expect(failed(await checkEvidence(await makeEvidence(versionId), {}))).toEqual([]);
+});
+
 test("a timestamp that is older than the approval fails", async () => {
   const { versionId } = await makeApproved();
   const past = new Date(Date.now() - 300 * 86_400_000);
   const server = await timestampsAt(() => past, { validFrom: new Date(past.getTime() - 86_400_000) });
-  await anchorHead(db, { timestampUrl: server.url, blockchain: null });
+  await insertAnchor("rfc3161", async (hash) => requestTimestamp(server.url, hash));
   await expect(makeEvidence(versionId)).rejects.toThrow("dated later than the timestamp");
 });
 
@@ -286,6 +299,13 @@ test("the tool can insist on a certificate for timestamps", async () => {
   expect(textOf(known)).not.toContain("Anyone could");
   const unknown = await checkEvidence(envelope, { fingerprint, timestampSigners: ["0".repeat(64)] });
   expect(failed(unknown).join()).toContain("unexpected certificate");
+
+  // Whoever controls the database can delete proofs, so asking for them must not pass without any.
+  const without = resign(envelope, ({ predicate }) => (predicate.proofs = []), key);
+  expect(failed(await checkEvidence(without, { fingerprint, timestampSigners: [signer] })).join()).toContain(
+    "no timestamp from an expected certificate",
+  );
+  expect(failed(await checkEvidence(without, { fingerprint }))).toEqual([]);
 });
 
 test("a finished blockchain proof is used, even if an earlier one never finishes", async () => {

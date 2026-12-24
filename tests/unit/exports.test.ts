@@ -1,3 +1,4 @@
+import { describeOpenFindings } from "@/evidence/components";
 import { expect, test } from "vitest";
 import { sha256 } from "@/domain/chain";
 import { toJson } from "@/exports/json";
@@ -116,3 +117,10 @@ test("a PDF with many findings is made quickly", async () => {
   expect(pageCount(await toPdf(about([COMPONENT], findings, NOW)))).toBeGreaterThan(10);
   expect(performance.now() - start).toBeLessThan(3_000);
 }, 60_000);
+
+test("a package from before checks were recorded does not claim that there was none", () => {
+  const noteFor = (approval: object) =>
+    describeOpenFindings({ entries: [{ seq: 1, content: { action: "approve", snapshot: { approval } } }] } as never)[0].text;
+  expect(noteFor({ openFindings: [] })).toContain("does not say whether");
+  expect(noteFor({ openFindings: [], check: { checkedAt: null, components: 1, notChecked: 1 } })).toContain("had not been checked");
+});

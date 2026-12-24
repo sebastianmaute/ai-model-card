@@ -25,6 +25,10 @@ export type Timestamp = Readonly<{
 /** Clocks differ a little, so an entry may seem slightly newer than the timestamp that covers it. */
 const CLOCK_TOLERANCE_MS = 10 * 60 * 1000;
 
+/** Whether a new timestamp was made now, as far as both clocks can tell. */
+export const isCurrent = ({ at }: Timestamp, now: Date): boolean =>
+  Math.abs(at.getTime() - now.getTime()) <= CLOCK_TOLERANCE_MS;
+
 /** Nothing can be confirmed before it exists. */
 export const isTooEarly = (provenAt: Date, entryTime: Date): boolean =>
   entryTime.getTime() - provenAt.getTime() > CLOCK_TOLERANCE_MS;

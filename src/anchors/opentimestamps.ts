@@ -79,6 +79,8 @@ export async function requestOts(text: string, calendars: readonly string[]): Pr
   const digest = digestOf(text);
   const nonce = randomBytes(NONCE_BYTES);
   const commitment = createHash("sha256").update(digest).update(nonce).digest();
+  const proofOf = (trees: readonly OtsNode[]): Buffer =>
+    writeProof(digest, { attestations: [], steps: [append(nonce, { attestations: [], steps: [hashed(merged(trees))] })] });
   const answers = await Promise.allSettled(
     calendars.map(async (calendar) => {
       const answer = await fetchProof(`${calendar}/digest`, {
@@ -87,16 +89,16 @@ export async function requestOts(text: string, calendars: readonly string[]): Pr
         body: new Uint8Array(commitment),
       });
       if (!answer) throw new ProofError("The calendar address does not exist.");
-      return parseTree(answer);
+      const tree = parseTree(answer);
+      // Stored proofs cannot be replaced, so one bad calendar must not spoil those of the others.
+      const { blocks, pending } = readOts(proofOf([tree]), text);
+      if (blocks.length + pending.length === 0) throw new ProofError("The calendar promised nothing.");
+      return tree;
     }),
   );
   const trees = answers.flatMap((answer) => (answer.status === "fulfilled" ? [answer.value] : []));
   if (trees.length === 0) throw new ProofError("No calendar accepted the hash.");
-  const tree: OtsNode = {
-    attestations: [],
-    steps: [append(nonce, { attestations: [], steps: [hashed(merged(trees))] })],
-  };
-  return writeProof(digest, tree);
+  return proofOf(trees);
 }
 
 type TrustCheck = (calendar: string) => boolean;

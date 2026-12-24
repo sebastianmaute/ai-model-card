@@ -1,6 +1,6 @@
 import { readOts } from "@/anchors/opentimestamps";
 import { ProofError } from "@/anchors/proof-error";
-import { isTooEarly, readTimestamp, type Timestamp } from "@/anchors/rfc3161";
+import { isTooEarly, readTimestamp } from "@/anchors/rfc3161";
 import { GENESIS_HASH, contentHash, linkHash } from "@/domain/chain";
 import { effectiveStatus } from "@/domain/lifecycle";
 import { cardHash, differences, stateAfter, type VersionState } from "@/domain/version-state";
@@ -13,6 +13,7 @@ import {
   note,
   passed,
   quoted,
+  signerFinding,
   type CheckOptions,
   type Finding,
 } from "./findings";
@@ -122,22 +123,7 @@ function checkSubjects({ subject, predicate }: Statement): Finding[] {
 
 type Proof = Predicate["proofs"][number];
 /** A pending proof is only a promise, so it does not cover anything yet. */
-type ProofResult = Readonly<{ covers: number; findings: Finding[] }>;
-
-const signerFinding = (
-  { signer, issuer, fingerprint }: Timestamp,
-  signers: readonly string[],
-): Finding => {
-  if (signers.length === 0) {
-    return note(
-      `Anyone could give their certificate that name. If it matters, check the certificate of ${quoted(signer)} ` +
-        `(issued by ${quoted(issuer)}) with the SHA-256 fingerprint ${fingerprint}.`,
-    );
-  }
-  return signers.some((known) => isSameFingerprint(known, fingerprint))
-    ? passed("The timestamp was signed with an expected certificate.")
-    : failed(`The timestamp was signed with an unexpected certificate: ${fingerprint}.`);
-};
+type ProofResult = Readonly<{ covers: number; findings: Finding[]; isFromExpectedSigner?: boolean }>;
 
 async function checkTimestamp({ seq, hash, proof }: Proof, entries: Entries, signers: readonly string[]): Promise<ProofResult> {
   const timestamp = await readTimestamp(Buffer.from(proof, "base64"), hash);
@@ -148,7 +134,8 @@ async function checkTimestamp({ seq, hash, proof }: Proof, entries: Entries, sig
     return { covers: 0, findings: [failed(`Entries ${names} are dated later than the timestamp of ${at} that covers them.`)] };
   }
   const existed = passed(`Entries 1 to ${seq} already existed at ${at}, according to a timestamp by ${quoted(timestamp.signer)}.`);
-  return { covers: seq, findings: [existed, signerFinding(timestamp, signers)] };
+  const signer = signerFinding(timestamp, signers);
+  return { covers: seq, findings: [existed, signer], isFromExpectedSigner: signer.result === "passed" };
 }
 
 function checkBlockchain({ seq, hash, proof }: Proof): ProofResult {
@@ -176,6 +163,22 @@ async function checkProof(proof: Proof, entries: Entries, signers: readonly stri
   }
 }
 
+/**
+ * Whoever asks for a certified timestamp must not get a success without one. Otherwise someone could rewrite
+ * the history and delete the proofs. For a version without an approval, its creation has to be covered.
+ */
+function checkCertifiedTime(entries: Entries, results: readonly ProofResult[], signers: readonly string[]): Finding[] {
+  if (signers.length === 0) return [];
+  const { seq } = entries.findLast(({ content }) => content.action === "approve") ?? entries[0];
+  if (results.some(({ covers, isFromExpectedSigner }) => isFromExpectedSigner && covers >= seq)) return [];
+  return [
+    failed(
+      `Entry ${seq} of the history has no timestamp from an expected certificate. ` +
+        "If it is new, download the package again after the registry has got its next timestamp.",
+    ),
+  ];
+}
+
 async function checkProofs(
   { proofs, entries }: Predicate,
   hashes: readonly string[],
@@ -186,7 +189,7 @@ async function checkProofs(
     return foreign.map(({ seq, provider }) => failed(`The proof of ${quoted(provider)} for entry ${seq} is for another history.`));
   }
   const results = await Promise.all(proofs.map((proof) => checkProof(proof, entries, signers)));
-  const findings = results.flatMap((result) => result.findings);
+  const findings = [...results.flatMap((result) => result.findings), ...checkCertifiedTime(entries, results, signers)];
   const covered = Math.max(0, ...results.map(({ covers }) => covers));
   const open = entries.map(({ seq }) => seq).filter((seq) => seq > covered);
   if (open.length === 0) return findings;

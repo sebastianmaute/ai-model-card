@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { readTimestamp, requestTimestamp } from "@/anchors/rfc3161";
 import { checkEvidence, type CheckOptions } from "@/evidence/check";
 import { fingerprintOf } from "@/evidence/signing";
+import { anchorHead } from "@/services/anchors";
 import { createEvidence } from "@/services/evidence";
 import { createCa, daysFromNow } from "../certificate-authority";
 import { startServer } from "../local-server";
@@ -17,8 +18,14 @@ type Signature = { sig: string; certificate?: string; intermediates?: string[]; 
 type Envelope = { signatures: [Signature] };
 type Timestamper = (signature: Buffer) => Promise<Buffer>;
 
-async function makeEvidence(certificates: readonly string[], timestamp: Timestamper | null = null): Promise<Envelope> {
+/** With `anchorUrl`, this service also confirms the history up to the approval. */
+async function makeEvidence(
+  certificates: readonly string[],
+  timestamp: Timestamper | null = null,
+  anchorUrl: string | null = null,
+): Promise<Envelope> {
   const { versionId } = await makeApproved();
+  await anchorHead(db, { timestampUrl: anchorUrl, blockchain: null });
   const signer = { key, certificates, timestamp };
   return JSON.parse((await createEvidence(db, await makeUser("viewer"), versionId, signer)).content);
 }
@@ -133,10 +140,13 @@ test("after the certificate has expired, only a timestamp from an expected signe
   expect((await check(await makeEvidence([certificate]), options)).failed).toContain("not valid");
 
   const { server, timestamp } = await startTimestamps();
-  const envelope = await makeEvidence([certificate], timestamp);
-  expect(server.requests).toHaveLength(1);
+  const envelope = await makeEvidence([certificate], timestamp, server.url);
+  expect(server.requests).toHaveLength(2);
   const signer = await signerOfTimestamp(envelope);
   expect((await check(envelope, { ...options, timestampSigners: [signer] })).failed).toBe("");
+  // It only covers the signature then, and says nothing about the approval.
+  const onlySignature = await makeEvidence([certificate], timestamp);
+  expect((await check(onlySignature, { ...options, timestampSigners: [signer] })).failed).toContain("no timestamp from an expected");
   // Whoever has a stolen old key could also make a timestamp with an old date.
   const { failed } = await check(envelope, options);
   expect(failed).toContain(signer);
@@ -146,6 +156,15 @@ test("after the certificate has expired, only a timestamp from an expected signe
   const lateEnvelope = await makeEvidence([certificate], late.timestamp);
   const lateSigner = await signerOfTimestamp(lateEnvelope);
   expect((await check(lateEnvelope, { ...options, timestampSigners: [lateSigner] })).failed).toContain("not valid");
+});
+
+test("a timestamp of the signature from someone else is not accepted", async () => {
+  const { timestamp } = await startTimestamps();
+  const envelope = await makeEvidence([], timestamp);
+  const { failed } = await check(envelope, { fingerprint: fingerprintOf(key), timestampSigners: ["0".repeat(64)] });
+  expect(failed).toContain("unexpected certificate");
+  // Without an expected certificate, the reader learns that anyone could have made it.
+  expect((await check(envelope, { fingerprint: fingerprintOf(key) })).notes).toContain("Anyone could give their certificate that name");
 });
 
 test("a timestamp for another signature fails", async () => {
