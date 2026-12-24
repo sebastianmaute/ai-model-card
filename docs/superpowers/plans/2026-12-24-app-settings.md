@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - The rules in `CLAUDE.md` apply, especially: `record` is the last statement of a transaction, pages call `requireActor`, actions run in `runAsActor`, times come from the app's clock, logs contain no error messages.
-- Only admins may read or change settings. Services check this themselves.
+- Only admins may change settings, and only admins and approvers may read them. Services check this themselves.
 - `.env` wins for each of `TIMESTAMP_URL`, `TIMESTAMP_CERTIFICATES`, `EVIDENCE_CERTIFICATE_FILE` separately.
 - The private key never leaves its file: not in results, errors, history, logs or page data.
 - An upload has at most 100 KB and 10 certificates. The warning starts 30 days before the end. The page shows the latest 100 changes.
@@ -25,7 +25,7 @@
 1. An address that redirects, answers slowly or sends a huge or wrong answer: a clear message, nothing saved (Task 2).
 2. A certificate file from Windows: CRLF line ends, a byte order mark, text around the certificates, or the CA's certificates before the own one (Task 3: the first three work, the last is refused with a reason).
 3. The provider changes its certificate between Test and Save: refused, nothing saved (Task 2).
-4. The signing key is replaced or missing while a certificate is stored: the Settings and version pages still open, and the message says why no package can be made (Tasks 3 and 4).
+4. The signing key is replaced, missing or unreadable while a certificate is stored: the Settings and version pages still open, and the message says why no package can be made (Tasks 3 and 4).
 5. Two admins save different parts at the same moment: both changes survive (Task 1).
 
 ---
@@ -33,12 +33,14 @@
 ### Task 1: Settings in the history
 
 **Files:**
-- Create: `src/services/settings.ts`, `drizzle/0009_app_settings.sql` (generated)
-- Modify: `src/db/schema.ts`, `src/lib/labels.ts`
+- Create: `src/services/settings.ts`, `src/services/locks.ts`, `drizzle/0010_app_settings.sql` (generated)
+- Modify: `src/db/schema.ts`, `src/lib/labels.ts`, `src/services/history.ts`, `src/services/vulnerability-check.ts`, `src/services/integrity.ts`
 - Test: `tests/integration/settings.test.ts`
 
 **Interfaces:**
-- Produces in `schema.ts`: `TrustedSigner = Readonly<{ fingerprint: string; signer: string; issuer: string; expires: string }>` (`expires` is an ISO time); `SettingsSnapshot = Readonly<{ settings: Readonly<{ timestampUrl: string | null; trustedSigners: readonly TrustedSigner[]; certificates: readonly string[] }> }>`, added to `EntrySnapshot`; the action `"change_settings"`, label "Settings changed".
+- Produces in `schema.ts`: `TrustedSigner = Readonly<{ fingerprint: string; signer: string; issuer: string; expires: string }>` (`expires` is an ISO time); `SettingsSnapshot = Readonly<{ settings: Readonly<{ timestampUrl: string | null; trustedSigners: readonly TrustedSigner[] | null; certificates: readonly string[] }> }>`, added to `EntrySnapshot`; the action `"change_settings"`, label "Settings changed".
+- `trustedSigners` is `null` if nobody ever chose any (then any signer is accepted), and `[]` if none is trusted.
+- Produces `locks.ts` with all three lock numbers: history `4_207_001`, vulnerability check `4_207_002`, settings `4_207_003`.
 - Produces in `settings.ts`:
   - `type AppSettings = SettingsSnapshot["settings"]`, `NO_SETTINGS: AppSettings`
   - `storedSettings(db: DbOrTx): Promise<AppSettings>`
@@ -47,17 +49,19 @@
 
 - [ ] **Step 1: Write the failing tests**
 
-- "without a change, nothing is set": `storedSettings` equals `{ timestampUrl: null, trustedSigners: [], certificates: [] }`.
+- "without a change, nothing is set": `storedSettings` equals `{ timestampUrl: null, trustedSigners: null, certificates: [] }`.
 - "a change is stored in the history with the admin's name": after `changeSettings`, `storedSettings` returns the new values, there is one entry with action `change_settings`, and `verifyHistory(db)` has no problems.
 - "changing a stored setting directly is noticed": with the owner's account, update the entry's snapshot as `integrity.test.ts` does; `verifyHistory` reports "Entry 1 was changed after it was written."
 - "two changes at the same moment both survive": `Promise.all` of one that sets `timestampUrl` and one that sets `certificates`; both are set afterwards.
 - "a change without an effect adds no entry".
-- "only admins": viewer, owner and approver get `PermissionDenied` from `changeSettings` and `settingsHistory`.
+- "only admins change settings": viewer, owner and approver get `PermissionDenied` from `changeSettings`; viewer and owner also from `settingsHistory`.
+- "a change by someone who was not an admin is reported": insert the entry past the service; `verifyHistory` reports it. A change by an admin who later got another role is not reported.
+- "saving does not wait for a running vulnerability check": hold the lock of the check, and save.
 - "other entries still need a subject": inserting an entry with action `edit` and no model or user violates `history_entries_has_subject`.
 
 - [ ] **Step 2: Run them.** `pnpm test:int settings`. Expected: FAIL, because `@/services/settings` does not exist.
 
-- [ ] **Step 3: Implement.** Extend `history_entries_has_subject` with `OR action = 'change_settings'`, and add a partial index `history_entries_settings` on `seq` for this action. Run `pnpm db:generate --name app_settings` and `pnpm db:migrate`. `changeSettings` first takes its own advisory lock (`SETTINGS_LOCK = 4_207_002`), then reads, changes and calls `record`.
+- [ ] **Step 3: Implement.** Extend `history_entries_has_subject` with `OR action = 'change_settings'`, and add a partial index `history_entries_settings` on `seq` for this action. Run `pnpm db:generate --name app_settings` and `pnpm db:migrate`. `changeSettings` first takes its own lock from `locks.ts`, then reads, changes and calls `record`.
 
 - [ ] **Step 4: Run them again.** Expected: PASS. Then `pnpm check`. Expected: exit 0.
 
@@ -76,6 +80,8 @@
 - Produces in `timestamp-settings.ts` (all throw `PermissionDenied` for others than admins):
   - `testProvider(actor: Actor, url: string): Promise<TrustedSigner>`
   - `trustProvider(db: Db, actor: Actor, input: { url: string; fingerprint: string }, server: ServerSettings): Promise<void>`
+  - `trustStoredSigner(db: Db, actor: Actor, fingerprint: string, server: ServerSettings): Promise<void>` for a certificate that signed a stored proof
+  - `unexpectedSigners(db: Db, actor: Actor, trusted: readonly string[]): Promise<TrustedSigner[]>`: signers of stored proofs that are not in the list
   - `switchProviderOff(db: Db, actor: Actor, server: ServerSettings): Promise<void>`
   - `removeSigner(db: Db, actor: Actor, fingerprint: string, server: ServerSettings): Promise<void>`
 
@@ -87,13 +93,17 @@
 - "earlier certificates stay trusted when the provider changes".
 - "trusting the same certificate twice lists it once".
 - `test.each` for wrong providers: `ftp://` address, text that is not an address, an address with user name or password, a closed port, status 500, a redirect, an answer that is not a timestamp, a signer without the timestamp purpose. Each gives a `ValidationFailed` for the field `url`, and saves nothing.
-- "values set on the server cannot be changed": with `TIMESTAMP_URL` set, trust and switch off are refused with "This is set on the server."; with `TIMESTAMP_CERTIFICATES` set, `removeSigner` is refused, and `trustProvider` accepts only a certificate from that list.
+- "values set on the server cannot be changed": with `TIMESTAMP_URL` set, switching off and trusting another address are refused with "This is set on the server.", but trusting the certificate of that address saves only the certificate; with `TIMESTAMP_CERTIFICATES` set, `removeSigner` is refused, and `trustProvider` accepts only a certificate from that list.
 - "the last trusted certificate cannot be removed while a provider is set", also if that provider comes from `TIMESTAMP_URL`; after switching off, it can.
-- "only admins" for all four functions.
+- "after the last certificate was removed, its proofs count as unexpected", and not as "Signer not checked".
+- "a certificate from a stored proof can be trusted again", and one that signed none is refused.
+- "the signers that would become unexpected are named" before the first one is trusted.
+- "strange names are stored as plain text": a signer name with a null character is saved through `shortText`.
+- "only admins" for all functions.
 
 - [ ] **Step 2: Run them.** `pnpm test:int timestamp-settings`. Expected: FAIL, module missing.
 
-- [ ] **Step 3: Implement.** The content for a test is `randomBytes(32)`. A `ProofError` becomes a `ValidationFailed` with its message. Requests happen before the transaction, never inside it. `fetchBytes` already refuses redirects, slow answers and answers over 1 MB.
+- [ ] **Step 3: Implement.** The content for a test is `randomBytes(32)`. A `ProofError` becomes a `ValidationFailed` with its message. `requestFromSigner` already refuses a clock that differs by more than 10 minutes. The functions that take trusted signers accept `null` for "any". Requests happen before the transaction, never inside it. `fetchBytes` already refuses redirects, slow answers and answers over 1 MB.
 
 - [ ] **Step 4: Run them again,** then `pnpm check`. Expected: PASS, exit 0.
 
@@ -129,6 +139,7 @@
 | other key, or a CA first | "The first certificate must be the one for this app's signing key." |
 | expired or not valid yet | "The certificate is not valid now." |
 | may not sign | "The certificate may not be used to sign documents." |
+| a later certificate did not issue the one before it | "The certificates do not belong together. Add those between yours and the CA, in this order." |
 | over 100 KB, or over 10 certificates | "This file is too large." |
 
 - "the warning starts 30 days before the end": none at 31 days, "expires on …" at 30 days, "has expired" afterwards.
@@ -153,9 +164,10 @@
 - Consumes: Tasks 1 to 3.
 - Produces:
   - `type Sourced<T> = Readonly<{ value: T; isFromServer: boolean }>`
-  - `effectiveSettings(db: DbOrTx, server: ServerSettings): Promise<{ timestampUrl: Sourced<string | null>; signers: Sourced<readonly string[]>; certificates: Sourced<readonly string[]> }>`; for `EVIDENCE_CERTIFICATE_FILE` the caller reads the file, so `certificates.value` is empty then
+  - `effectiveSettings(db: DbOrTx, server: ServerSettings): Promise<{ timestampUrl: Sourced<string | null>; signers: Sourced<readonly string[] | null>; certificates: Sourced<readonly string[]> }>`; for `EVIDENCE_CERTIFICATE_FILE` the caller reads the file, so `certificates.value` is empty then
   - `anchorSettings(db: DbOrTx, env: Env): Promise<AnchorSettings>`
   - `evidenceSigner(db: Db): Promise<Signer | null>`
+  - `evidenceStatus(db: DbOrTx): Promise<{ state: "off" | "ready" } | { state: "unusable"; message: string }>`, which never throws because of a file; the version, Settings and Integrity pages use it
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -163,12 +175,14 @@
 - "the daily command uses the provider from the app": run `scripts/anchor-history.ts` with `run-script.ts` and without `TIMESTAMP_URL`; output contains "proof added".
 - "the check reports a signer that is no longer trusted": `scripts/verify-history.ts` exits with 1 after `removeSigner`.
 - "a package is signed with the certificate from the app": `checkEvidence` with `ca`, `signer` and `timestampSigners` has no failed finding.
-- "a certificate that no longer fits the key stops the package": the route answers 409 with "The stored certificate belongs to another signing key. An administrator can replace it on the Settings page."
+- "a missing key or certificate file does not break pages": `evidenceStatus` returns "unusable" with a message that names the setting, not the path.
+- "the commands say whom they trust": both print the trusted fingerprints and "set on the server" or "set in the app".
+- "a certificate that no longer fits the key stops the package" (in a new file `tests/integration/evidence-route.test.ts`, because `evidence.test.ts` replaces the signer; the route has to call `evidenceSigner` inside its `try`): the route answers 409 with "The stored certificate belongs to another signing key. An administrator can replace it on the Settings page."
 - "without settings in the app, everything works as before": the existing tests stay unchanged apart from the new parameters.
 
 - [ ] **Step 2: Run them.** Expected: FAIL, `effectiveSettings` does not exist.
 
-- [ ] **Step 3: Implement.** The command's text without proofs becomes "No outside proofs are switched on. Choose a provider on the Settings page, or set TIMESTAMP_URL or BLOCKCHAIN_ANCHORING." After this, `grep -rn "TIMESTAMP_\|EVIDENCE_CERTIFICATE_FILE" src scripts` finds the values only in `env.ts`, `settings.ts` and `evidence-key.ts`, and in messages.
+- [ ] **Step 3: Implement.** `tests/run-script.ts` and `playwright.config.ts` blank all three settings, so that a developer's `.env` changes nothing. The command's text without proofs becomes "No outside proofs are switched on. Choose a provider on the Settings page, or set TIMESTAMP_URL or BLOCKCHAIN_ANCHORING." After this, `grep -rn "TIMESTAMP_\|EVIDENCE_CERTIFICATE_FILE" src scripts` finds the values only in `env.ts`, `settings.ts` and `evidence-key.ts`, and in messages.
 
 - [ ] **Step 4: Run them again,** then `pnpm check`. Expected: PASS, exit 0.
 
@@ -209,13 +223,14 @@ Changes: when | by | provider | trusted certificates | certificate
 - "Trust and save appears only after a test, and disappears when the address changes".
 - "stop trusting asks first and says what happens": the text contains "will be reported as "unexpected signer"".
 - "others do not see the page": no link, and `/settings` shows "not found".
+- "an approver sees the trusted certificates on Integrity, but no buttons".
 - `/settings` is added to the accessibility test.
 
-This file changes settings for the whole installation, so it runs in the project "journey" after the others.
+This file changes settings for the whole installation, so it is a Playwright project of its own ("settings") that depends on "journey", and its tests run one after the other (`test.describe.configure({ mode: "serial" })`).
 
 - [ ] **Step 3: Run them.** `pnpm test:int settings-actions`, `pnpm test:e2e`. Expected: the new ones FAIL, because the page is missing.
 
-- [ ] **Step 4: Implement.** Values from the server show "Set on the server" instead of their form. The browser reads the chosen file and sends its text. The expiry warning is shown on Settings and Integrity.
+- [ ] **Step 4: Implement.** Values from the server show "Set on the server" instead of their form. The browser reads the chosen file and sends its text. The expiry warning is shown on Settings and Integrity. Integrity also shows approvers the trusted certificates and latest changes, so `settingsHistory` allows approvers to read.
 
 - [ ] **Step 5: Run them again,** then `pnpm check`. Expected: PASS, exit 0.
 
