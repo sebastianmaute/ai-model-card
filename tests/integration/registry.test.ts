@@ -1,0 +1,199 @@
+import { eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { historyEntries, modelVersions } from "@/db/schema";
+import { emptyCard } from "@/domain/card";
+import { InvalidTransition, NotFound, PermissionDenied, StaleEdit } from "@/domain/errors";
+import type { StoredStatus } from "@/domain/lifecycle";
+import { createModel, createVersion, factsOf, getVersion, saveCard } from "@/services/registry";
+import { updateUser } from "@/services/users";
+import { FULL_CARD, db, makeDraft, makeUser, ownerDb } from "./helpers";
+
+const input = (ownerId: string) => ({
+  name: "Mail sorter",
+  origin: "in_house" as const,
+  provider: null,
+  ownerId,
+  label: "1.0",
+  risk: "medium" as const,
+});
+
+const fieldError = (name: string) => ({ fields: { [name]: expect.any(String) } });
+
+test("owner creates model with first draft", async () => {
+  const owner = await makeUser("model_owner", "Olga");
+  const { modelId, versionId } = await createModel(db, owner, input(owner.id));
+  expect(await getVersion(db, versionId)).toMatchObject({
+    id: versionId,
+    label: "1.0",
+    risk: "medium",
+    status: "draft",
+    revision: 1,
+    card: emptyCard,
+    approverName: null,
+    model: { id: modelId, name: "Mail sorter", origin: "in_house", provider: null, ownerId: owner.id, ownerName: "Olga" },
+  });
+  const entries = await db.select().from(historyEntries);
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({ action: "create", actorId: owner.id, modelId, versionId });
+});
+
+test.each(["viewer", "approver"] as const)("viewer and approver cannot create: %s", async (role) => {
+  const actor = await makeUser(role);
+  await expect(createModel(db, actor, input(actor.id))).rejects.toThrow(PermissionDenied);
+  const versionId = await makeDraft(await makeUser("model_owner"));
+  const { model } = await getVersion(db, versionId);
+  await expect(createVersion(db, actor, model.id, "2.0")).rejects.toThrow(PermissionDenied);
+});
+
+test("model owner cannot create for someone else", async () => {
+  const [owner, other, admin] = [await makeUser("model_owner"), await makeUser("model_owner"), await makeUser("admin")];
+  await expect(createModel(db, owner, input(other.id))).rejects.toThrow(PermissionDenied);
+  const { versionId } = await createModel(db, admin, input(other.id));
+  expect((await getVersion(db, versionId)).model.ownerId).toBe(other.id);
+});
+
+test("owner must be an active model owner or admin", async () => {
+  const admin = await makeUser("admin");
+  const viewer = await makeUser("viewer");
+  const left = await makeUser("model_owner");
+  await updateUser(db, admin, left.id, { role: "model_owner", isActive: false });
+  for (const ownerId of [viewer.id, left.id, crypto.randomUUID(), "abc"])
+    await expect(createModel(db, admin, input(ownerId))).rejects.toMatchObject(fieldError("ownerId"));
+});
+
+test("third-party model needs a provider", async () => {
+  const owner = await makeUser("model_owner");
+  const thirdParty = { ...input(owner.id), origin: "third_party" as const };
+  for (const provider of [null, "  "])
+    await expect(createModel(db, owner, { ...thirdParty, provider })).rejects.toMatchObject(fieldError("provider"));
+  const { versionId } = await createModel(db, owner, { ...thirdParty, provider: "Acme" });
+  expect((await getVersion(db, versionId)).model.provider).toBe("Acme");
+});
+
+test("name, label and risk are required", async () => {
+  const owner = await makeUser("model_owner");
+  const bad = { ...input(owner.id), name: " ", label: "", risk: "extreme" as never };
+  await expect(createModel(db, owner, bad)).rejects.toMatchObject({
+    fields: { name: expect.any(String), label: expect.any(String), risk: expect.any(String) },
+  });
+});
+
+test("duplicate names and labels are refused", async () => {
+  const owner = await makeUser("model_owner");
+  const { modelId } = await createModel(db, owner, input(owner.id));
+  await expect(createModel(db, owner, { ...input(owner.id), name: "MAIL sorter " })).rejects.toMatchObject(
+    fieldError("name"),
+  );
+  await expect(createVersion(db, owner, modelId, " 1.0")).rejects.toMatchObject(fieldError("label"));
+});
+
+test("new version copies the latest card and risk", async () => {
+  const owner = await makeUser("model_owner");
+  const approver = await makeUser("approver");
+  const first = await makeDraft(owner);
+  const { model } = await getVersion(db, first);
+  await ownerDb
+    .update(modelVersions)
+    .set({
+      status: "approved",
+      risk: "high",
+      approverId: approver.id,
+      approvedAt: new Date(),
+      expiresOn: "2099-01-01",
+      conditions: "internal data only",
+      submitterId: owner.id,
+    })
+    .where(eq(modelVersions.id, first));
+
+  const second = await createVersion(db, owner, model.id, "2.0");
+  expect(await getVersion(db, second)).toMatchObject({
+    label: "2.0",
+    card: FULL_CARD,
+    risk: "high",
+    status: "draft",
+    revision: 1,
+    submitterId: null,
+    approverId: null,
+    approvedAt: null,
+    expiresOn: null,
+    conditions: null,
+  });
+
+  await saveCard(db, owner, second, { card: { ...FULL_CARD, purpose: "Newer" }, risk: "low", expectedRevision: 1 });
+  const third = await createVersion(db, owner, model.id, "3.0");
+  expect(await getVersion(db, third)).toMatchObject({ risk: "low", card: { purpose: "Newer" } });
+});
+
+test.each(["in_review", "approved", "rejected", "retired"] as StoredStatus[])(
+  "only drafts can be edited: %s",
+  async (status) => {
+    const owner = await makeUser("model_owner");
+    const versionId = await makeDraft(owner);
+    await ownerDb
+      .update(modelVersions)
+      .set({ status, approverId: owner.id, approvedAt: new Date(), expiresOn: "2099-01-01" })
+      .where(eq(modelVersions.id, versionId));
+    const edit = { card: emptyCard, risk: "low" as const, expectedRevision: 2 };
+    await expect(saveCard(db, owner, versionId, edit)).rejects.toThrow(InvalidTransition);
+    expect((await getVersion(db, versionId)).card).toEqual(FULL_CARD);
+  },
+);
+
+test("only the owner or an admin edits", async () => {
+  const versionId = await makeDraft(await makeUser("model_owner"));
+  const edit = { card: emptyCard, risk: "low" as const, expectedRevision: 2 };
+  for (const role of ["model_owner", "approver", "viewer"] as const)
+    await expect(saveCard(db, await makeUser(role), versionId, edit)).rejects.toThrow(PermissionDenied);
+});
+
+test("stale save is refused", async () => {
+  const owner = await makeUser("model_owner");
+  const { versionId } = await createModel(db, owner, input(owner.id));
+  const edit = (purpose: string) => ({
+    card: { ...emptyCard, purpose },
+    risk: "low" as const,
+    expectedRevision: 1,
+  });
+  await saveCard(db, owner, versionId, edit("first"));
+  await expect(saveCard(db, owner, versionId, edit("second"))).rejects.toThrow(StaleEdit);
+  expect(await getVersion(db, versionId)).toMatchObject({ revision: 2, card: { purpose: "first" } });
+});
+
+test("simultaneous saves keep exactly one", async () => {
+  const owner = await makeUser("model_owner");
+  const { versionId } = await createModel(db, owner, input(owner.id));
+  const results = await Promise.allSettled(
+    ["a", "b"].map((purpose) =>
+      saveCard(db, owner, versionId, { card: { ...emptyCard, purpose }, risk: "low", expectedRevision: 1 }),
+    ),
+  );
+  expect(results.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
+});
+
+test("editors come from history", async () => {
+  const [owner, admin] = [await makeUser("model_owner"), await makeUser("admin")];
+  const versionId = await makeDraft(owner);
+  expect((await factsOf(db, versionId)).editorIds).toEqual(new Set([owner.id]));
+  await saveCard(db, admin, versionId, { card: emptyCard, risk: "low", expectedRevision: 2 });
+  expect(await factsOf(db, versionId)).toEqual({
+    status: "draft",
+    ownerId: owner.id,
+    submitterId: null,
+    editorIds: new Set([owner.id, admin.id]),
+  });
+});
+
+test("card text with a character the database cannot store is cleaned", async () => {
+  const owner = await makeUser("model_owner");
+  const versionId = await makeDraft(owner);
+  const card = { ...FULL_CARD, purpose: "a\u0000b" };
+  await saveCard(db, owner, versionId, { card, risk: "low", expectedRevision: 2 });
+  expect((await getVersion(db, versionId)).card.purpose).toBe("ab");
+});
+
+test("malformed id is not found", async () => {
+  const owner = await makeUser("model_owner");
+  await expect(getVersion(db, "abc")).rejects.toThrow(NotFound);
+  await expect(getVersion(db, crypto.randomUUID())).rejects.toThrow(NotFound);
+  await expect(createVersion(db, owner, "abc", "1")).rejects.toThrow(NotFound);
+});

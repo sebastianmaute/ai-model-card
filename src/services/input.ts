@@ -24,3 +24,10 @@ export function violatedUniqueRule(error: unknown): string | undefined {
   const { code, constraint } = (cause ?? {}) as { code?: string; constraint?: string };
   return code === UNIQUE_VIOLATION ? constraint : undefined;
 }
+
+/** Text without the null character, which PostgreSQL cannot store. */
+export const text = (maxLength: number) =>
+  z
+    .string()
+    .overwrite((value) => value.replaceAll("\u0000", ""))
+    .max(maxLength, `Use at most ${maxLength} characters.`);
