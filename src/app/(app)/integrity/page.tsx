@@ -1,19 +1,70 @@
 import type { Metadata } from "next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getDb } from "@/db/client";
 import { requireActor } from "@/lib/actor";
 import { orNotFound } from "@/lib/pages";
+import { formatDateTime } from "@/lib/dates";
+import { listProofs, type Proof } from "@/services/anchors";
 import { integrityReport } from "@/services/integrity";
 
 export const metadata: Metadata = { title: "Integrity" };
 
 const SHOWN_PROBLEMS = 100;
 
+const PROOF_STATES: Readonly<Record<Proof["state"], string>> = {
+  confirmed: "Confirmed",
+  pending: "Pending",
+  damaged: "Damaged",
+};
+
+function Proofs({ proofs }: { proofs: readonly Proof[] }) {
+  return (
+    <section aria-labelledby="proofs" className="flex flex-col gap-3">
+      <h2 id="proofs" className="text-lg font-semibold">
+        Outside proofs
+      </h2>
+      <p className="text-sm text-muted-foreground">
+        A timestamp service or the Bitcoin blockchain confirms the hash of an entry, and with it everything before.
+        Without such a proof, someone with full access to the database could rewrite the whole history unnoticed.
+      </p>
+      {proofs.length === 0 ? (
+        <p>There are no outside proofs yet. An administrator of the server can switch them on.</p>
+      ) : (
+        <Table aria-label="Outside proofs">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Up to entry</TableHead>
+              <TableHead>Service</TableHead>
+              <TableHead>State</TableHead>
+              <TableHead>Confirmed at</TableHead>
+              <TableHead>Details</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {proofs.map((proof, index) => (
+              <TableRow key={index}>
+                <TableCell>{proof.seq}</TableCell>
+                <TableCell>{proof.provider}</TableCell>
+                <TableCell>{PROOF_STATES[proof.state]}</TableCell>
+                <TableCell>{proof.provenAt ? formatDateTime(proof.provenAt) : ""}</TableCell>
+                <TableCell className="wrap-anywhere whitespace-normal">{proof.detail}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </section>
+  );
+}
+
 export default async function IntegrityPage() {
   const actor = await requireActor();
-  const { entries, headHash, problems } = await orNotFound(integrityReport(getDb(), actor));
+  const [{ entries, headHash, problems }, proofs] = await orNotFound(
+    Promise.all([integrityReport(getDb(), actor), listProofs(getDb(), actor)]),
+  );
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
+    <div className="flex max-w-4xl flex-col gap-6">
       <h1 className="text-2xl font-semibold">Integrity</h1>
       <p>
         Every history entry contains a hash of the entry before it. This page recalculates all of them, and checks that
@@ -45,6 +96,7 @@ export default async function IntegrityPage() {
           {problems.length > SHOWN_PROBLEMS && <li>And {problems.length - SHOWN_PROBLEMS} more.</li>}
         </ul>
       )}
+      <Proofs proofs={proofs} />
     </div>
   );
 }

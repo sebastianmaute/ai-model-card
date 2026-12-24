@@ -17,7 +17,18 @@ const messageFor = (source: Record<string, string | undefined>): string => {
 };
 
 test("a complete environment is accepted", () =>
-  expect(parseEnv(valid)).toEqual({ ...valid, TRUSTED_PROXIES: [] }));
+  expect(parseEnv(valid)).toEqual({
+    ...valid,
+    TRUSTED_PROXIES: [],
+    TIMESTAMP_URL: "",
+    BLOCKCHAIN_ANCHORING: "off",
+  }));
+
+test.each([
+  ["TIMESTAMP_URL", "timestamp.example.com"],
+  ["TIMESTAMP_URL", "file:///c:/x"],
+  ["BLOCKCHAIN_ANCHORING", "yes"],
+])("%s refuses %s", (name, value) => expect(messageFor({ ...valid, [name]: value })).toContain(name));
 
 test("environment rejects a short secret without showing it", () => {
   const message = messageFor({ ...valid, BETTER_AUTH_SECRET: "tooshort-abc" });

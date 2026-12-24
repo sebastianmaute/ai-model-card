@@ -40,6 +40,9 @@ export type HistoryAction =
   | "reset_password"
   | "change_password";
 
+export const ANCHOR_METHODS = ["rfc3161", "opentimestamps"] as const;
+export type AnchorMethod = (typeof ANCHOR_METHODS)[number];
+
 export const models = pgTable(
   "models",
   {
@@ -130,5 +133,26 @@ export const historyEntries = pgTable(
     index("history_entries_version").on(t.versionId),
     index("history_entries_subject_user").on(t.subjectUserId),
     check("history_entries_has_subject", sql`${t.modelId} IS NOT NULL OR ${t.subjectUserId} IS NOT NULL`),
+  ],
+);
+
+/** Proofs from outside that a history entry existed. Entries can only be added, like the history itself. */
+export const historyAnchors = pgTable(
+  "history_anchors",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    seq: bigint("seq", { mode: "number" }).notNull(),
+    /** The hash that was proven. Differs from the entry's hash if the history was rewritten. */
+    hash: text("hash").notNull(),
+    method: text("method", { enum: ANCHOR_METHODS }).notNull(),
+    provider: text("provider").notNull(),
+    /** The standard `.tsr` or `.ots` file as Base64. */
+    proof: text("proof").notNull(),
+    createdAt: time("created_at").notNull(),
+  },
+  (t) => [
+    index("history_anchors_seq").on(t.seq),
+    index("history_anchors_hash").on(t.hash),
+    check("history_anchors_method_known", oneOf(t.method, ANCHOR_METHODS)),
   ],
 );

@@ -3,7 +3,7 @@ import { expect, expectAccessible, test } from "./helpers";
 
 test("integrity page shows problems to approvers", async ({ openAs }) => {
   // Test data is written past the app, so it has no history, which the check has to notice.
-  const versionId = await seedVersion();
+  await seedVersion();
   const page = await openAs("approver");
   await page.goto("/");
   await page.getByRole("link", { name: "Integrity" }).click();
@@ -11,7 +11,7 @@ test("integrity page shows problems to approvers", async ({ openAs }) => {
   await expect(page.getByText("The history has problems")).toBeVisible();
   await expect(page.getByText(/^\d+ entries checked/)).toBeVisible();
   await expect(page.getByRole("list", { name: "Problems" })).toContainText("has no history");
-  expect(versionId).toBeTruthy();
+  await expect(page.getByText("There are no outside proofs yet")).toBeVisible();
   await expectAccessible(page);
 });
 

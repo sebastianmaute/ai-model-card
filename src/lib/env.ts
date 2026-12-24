@@ -19,6 +19,10 @@ const schema = z.object({
     .default("")
     .transform((value) => value.split(",").map((part) => part.trim()).filter(Boolean))
     .refine((list) => list.every(isAddressOrRange), "must be addresses or ranges separated by commas"),
+  TIMESTAMP_URL: z
+    .union([z.literal(""), z.url({ protocol: /^https?$/ })], "must be the web address of an RFC 3161 service")
+    .default(""),
+  BLOCKCHAIN_ANCHORING: z.enum(["off", "opentimestamps"], 'must be "off" or "opentimestamps"').default("off"),
 });
 
 export type Env = Readonly<z.infer<typeof schema>>;

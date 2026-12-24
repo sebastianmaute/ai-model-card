@@ -29,6 +29,13 @@
       "when": 1798117558311,
       "tag": "0003_hash_chain",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798117915993,
+      "tag": "0004_outside_proofs",
+      "breakpoints": true
     }
   ]
 }

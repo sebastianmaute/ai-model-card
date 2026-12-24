@@ -4,6 +4,7 @@ import { historyEntries, type CardSnapshot, type HistoryAction } from "@/db/sche
 import { GENESIS_HASH, canonicalJson, contentHash, findBreaks, sha256 } from "@/domain/chain";
 import { PermissionDenied } from "@/domain/errors";
 import type { Actor, StoredStatus } from "@/domain/lifecycle";
+import { checkAnchors, readAnchors } from "./anchors";
 import { contentOf } from "./history";
 import { listVersions, type VersionDetail } from "./registry";
 import { snapshotOf } from "./snapshot";
@@ -113,12 +114,15 @@ async function checkVersions(
   }
 }
 
-/** Recalculates the whole chain, and compares every version with what its history says. */
+/** Recalculates the whole chain, and compares every version and outside proof with it. */
 export async function verifyHistory(db: Db, batchSize = BATCH_SIZE): Promise<IntegrityReport> {
   return db.transaction(
     async (tx) => {
       const states = new Map<string, VersionState>();
       const problems: string[] = [];
+      const anchors = await readAnchors(tx);
+      const anchored = new Set(anchors.map((anchor) => anchor.seq));
+      const anchoredHashes = new Map<number, string>();
       let position = { seq: 0, hash: GENESIS_HASH };
       let entries = 0;
       for (;;) {
@@ -131,6 +135,7 @@ export async function verifyHistory(db: Db, batchSize = BATCH_SIZE): Promise<Int
         const links = batch.map((entry) => ({ ...entry, contentHash: contentHash(contentOf(entry)) }));
         problems.push(...findBreaks(links, position));
         for (const entry of batch) {
+          if (anchored.has(entry.seq)) anchoredHashes.set(entry.seq, entry.hash);
           if (entry.versionId) {
             states.set(entry.versionId, stateAfter(states.get(entry.versionId) ?? NEW_VERSION, entry));
           }
@@ -139,7 +144,7 @@ export async function verifyHistory(db: Db, batchSize = BATCH_SIZE): Promise<Int
         position = links.at(-1) ?? position;
         if (batch.length < batchSize) break;
       }
-      problems.push(...(await checkVersions(tx, states, batchSize)));
+      problems.push(...(await checkVersions(tx, states, batchSize)), ...(await checkAnchors(anchors, anchoredHashes)));
       return { entries, headHash: position.hash, problems };
     },
     // One unchanging view of the data, although others keep working.

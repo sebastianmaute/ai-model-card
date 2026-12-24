@@ -568,13 +568,14 @@ Added on 2026-12-24 at the user's request.
 ### Task 14: Signed evidence package and checking tool
 
 **Files:**
-- Create: `src/exports/evidence.ts`, `src/services/evidence.ts`, `src/domain/evidence.ts` (format and checks), `src/app/(app)/versions/[id]/evidence/route.ts` (`POST`), `scripts/create-signing-key.ts`, `tools/verify-evidence.ts`, built into the single file `dist/verify-evidence.mjs`
+- Create: `src/evidence/{format,check,signing}.ts`, `src/services/evidence.ts`, `src/domain/version-state.ts` (moved out of `integrity.ts`), `src/app/(app)/versions/[id]/evidence/route.ts` (`POST`), `scripts/create-signing-key.ts`, `tools/verify-evidence.ts`, built into the single file `dist/verify-evidence.mjs`
 - Test: `tests/unit/evidence.test.ts`, `tests/integration/evidence.test.ts`
 
 **Interfaces:**
 - Setting, optional: `EVIDENCE_KEY_FILE`. Without it, the app offers no evidence packages.
-- `pnpm create-signing-key` writes a new Ed25519 key to that file, never overwrites one, and prints only the public key's fingerprint
-- Produces: `createEvidence(db: Db, actor: Actor, versionId: string): Promise<EvidenceFile>`, which records `export_evidence` first; `checkEvidence(file: unknown, options: { fingerprint?: string }): readonly Finding[]`
+- `pnpm create-signing-key` writes a new ECDSA P-256 key to that file, never overwrites one, and prints only the public key's fingerprint
+- Produces: `createEvidence(db: Db, actor: Actor, versionId: string): Promise<EvidenceFile>`, which records `export_evidence` first; `checkEvidence(file: unknown, options: { fingerprint?: string }): Promise<readonly Finding[]>`
+- The file is a DSSE envelope with an in-toto Statement v1. Subjects are the model file (if its hash is known) and the card.
 - `node verify-evidence.mjs FILE [--key FINGERPRINT]` prints each check in plain words, and what it cannot prove; exit code 0 only if everything passed
 
 - [ ] **Step 1: Write the failing tests**
