@@ -14,12 +14,12 @@ export function useAction() {
   const [isPending, startTransition] = useTransition();
   const [failure, setFailure] = useState<Failure | null>(null);
 
-  function run(action: () => Promise<ActionResult>, onSuccess?: () => void): void {
+  function run<T>(action: () => Promise<ActionResult<T>>, onSuccess?: (data: T) => void): void {
     startTransition(async () => {
       try {
         const result = await action();
         setFailure(result.ok ? null : result);
-        if (result.ok) onSuccess?.();
+        if (result.ok) onSuccess?.(result.data);
       } catch (error) {
         unstable_rethrow(error);
         setFailure({ ok: false, message: "The server could not be reached. Please try again." });

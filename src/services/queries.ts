@@ -12,20 +12,11 @@ import {
 } from "@/db/schema";
 import { NotFound, PermissionDenied } from "@/domain/errors";
 import { can, effectiveStatus, type Actor, type Origin, type Risk, type Status } from "@/domain/lifecycle";
+import type { RegistryFilter } from "@/domain/registry-filter";
 import { parseId } from "./input";
 
 export const PAGE_SIZE = 50;
 export const ACCOUNT_HISTORY_LIMIT = 200;
-
-export type RegistryFilter = Readonly<{
-  text: string;
-  status: Status | "all";
-  risk: Risk | null;
-  origin: Origin | null;
-  page: number;
-}>;
-
-export const defaultFilter: RegistryFilter = { text: "", status: "approved", risk: null, origin: null, page: 1 };
 
 export type RegistryRow = Readonly<{
   modelId: string;

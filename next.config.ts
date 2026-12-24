@@ -17,8 +17,8 @@ const nextConfig: NextConfig = {
   // pdfkit reads its own data files, which bundling would break.
   serverExternalPackages: ["pdfkit"],
   outputFileTracingIncludes: { "/versions/*/export/*": ["./assets/**"] },
-  // A card has up to seven sections of 100,000 characters each.
-  experimental: { serverActions: { bodySizeLimit: "4mb" }, agentUpgrade: false },
+  // Component files can have 5 MB, and a card seven sections of 100,000 characters each.
+  experimental: { serverActions: { bodySizeLimit: "6mb" }, agentUpgrade: false },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { parseRegistryParams, registryHref } from "@/lib/registry-params";
-import { defaultFilter } from "@/services/queries";
+import { defaultFilter } from "@/domain/registry-filter";
 
 test("invalid parameters fall back to defaults", () => {
   expect(parseRegistryParams({ status: "nonsense", page: "-1" })).toEqual(defaultFilter);

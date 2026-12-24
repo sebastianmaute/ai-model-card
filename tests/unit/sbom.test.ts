@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { ValidationFailed } from "@/domain/errors";
 import { componentKey, componentListHash, type Component } from "@/domain/vulnerabilities/component";
+import { previewOf } from "@/sbom/preview";
+import { componentByHand } from "@/sbom/by-hand";
 import { readSbom } from "@/sbom/read";
 
 const sample = (name: string): Uint8Array => readFileSync(`tests/samples/sbom/${name}.json`);
@@ -124,6 +126,7 @@ test("entries that cannot be used are listed with their name", () => {
       { name: "bad\u0007name", purl: "nonsense" },
       { name: "long", purl: `pkg:npm/${"a".repeat(301)}@1` },
       { name: "odd", purl: "pkg:npm/a%07b@1" },
+      { name: "spaces", purl: "pkg:npm/a%20b@1" },
       { purl: "pkg:npm/%zz@1" },
       "text",
     ]),
@@ -133,7 +136,8 @@ test("entries that cannot be used are listed with their name", () => {
     { name: "own-library", reason: "No package address" },
     { name: "bad name", reason: "Unreadable package address" },
     { name: "long", reason: "Name or version too long" },
-    { name: "odd", reason: "Name or version with control characters" },
+    { name: "odd", reason: "Name or version with unusual characters" },
+    { name: "spaces", reason: "Name or version with unusual characters" },
     { name: "(no name)", reason: "Unreadable package address" },
     { name: "(no name)", reason: "No package address" },
   ]);
@@ -232,5 +236,63 @@ describe("hash", () => {
   test("the key depends on type, name, version and release only", () => {
     expect(componentKey(component({ isInternal: true, sourceName: "a" }))).toBe(componentKey(component({})));
     expect(componentKey(component({ release: "debian-12" }))).not.toBe(componentKey(component({})));
+  });
+});
+
+test("the preview says what is sent, what is not checked, and why", () => {
+  const content = readSbom(sample("syft-cyclonedx"), []);
+  const internal = component({ name: "our-tools" });
+  const rpm = component({ type: "rpm", name: "glibc" });
+  const libcryptoToo = { ...libssl, name: "libcrypto3" };
+  expect(previewOf({ ...content, components: [...content.components, libcryptoToo, internal, rpm] }, ["our-*"])).toEqual({
+    total: 7,
+    sent: [
+      "Debian:12: apt 2.6.1",
+      "Debian:12: bash 5.2.15-2",
+      "Debian:12: openssl 3.0.11-1~deb12u2",
+      "PyPI: torch 2.5.0",
+    ],
+    skipped: [
+      { reason: "type", count: 1, names: ["glibc"] },
+      { reason: "internal", count: 1, names: ["our-tools"] },
+    ],
+    ignored: { count: 1, examples: [{ name: "debian", reason: "No package address" }] },
+  });
+});
+
+test("the preview stays small for files with very many unusable entries", () => {
+  const ignored = Array.from({ length: 100_000 }, () => ({ name: "x", reason: "No package address" }));
+  const { count, examples } = previewOf({ components: [], ignored }, []).ignored;
+  expect([count, examples.length]).toEqual([100_000, 100]);
+});
+
+describe("by hand", () => {
+  const refusals = (type: string, name: string, version: string) => {
+    try {
+      componentByHand({ type, name, version });
+    } catch (error) {
+      if (error instanceof ValidationFailed) return Object.keys(error.fields);
+      throw error;
+    }
+    return [];
+  };
+
+  test("names are normalised like in files", () => {
+    const named = (type: string, name: string) => componentByHand({ type, name, version: " 1.0 " });
+    expect(named("pypi", " Python_Multipart ")).toEqual(component({ name: "python-multipart", version: "1.0" }));
+    expect(named("npm", "@angular/core").name).toBe("@angular/core");
+    expect(named("maven", "org.x:lib").name).toBe("org.x:lib");
+    expect(named("golang", "github.com/Masterminds/goutils").name).toBe("github.com/Masterminds/goutils");
+    expect(named("composer", "Symfony/Http-Kernel").name).toBe("symfony/http-kernel");
+  });
+
+  test("what cannot be looked up is refused", () => {
+    expect(refusals("rpm", "glibc", "1")).toEqual(["type"]);
+    expect(refusals("pypi", " ", "1")).toEqual(["name"]);
+    expect(refusals("pypi", "torch 2.5", "1")).toEqual(["name"]);
+    expect(refusals("maven", "lib", "1")).toEqual(["name"]);
+    expect(refusals("composer", "kernel", "1")).toEqual(["name"]);
+    expect(refusals("pypi", "torch", "latest")).toEqual(["version"]);
+    expect(refusals("pypi", "a".repeat(301), "1")).toEqual(["name"]);
   });
 });

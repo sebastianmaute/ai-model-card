@@ -141,6 +141,9 @@ export default async function VersionPage({ params }: PageProps<"/versions/[id]"
             </Button>
           )}
           <Button asChild variant="outline">
+            <Link href={`/versions/${id}/components`}>Components</Link>
+          </Button>
+          <Button asChild variant="outline">
             <Link href={`/versions/${id}/history`}>History</Link>
           </Button>
         </div>

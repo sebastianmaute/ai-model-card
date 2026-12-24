@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ORIGIN_LABELS, RISK_LABELS, STATUS_LABELS } from "@/lib/labels";
 import { registryHref } from "@/lib/registry-params";
-import type { RegistryFilter } from "@/services/queries";
+import type { RegistryFilter } from "@/domain/registry-filter";
 
 const STATUS_OPTIONS = { ...STATUS_LABELS, all: "All" };
 const RISK_OPTIONS = { any: "Any", ...RISK_LABELS };

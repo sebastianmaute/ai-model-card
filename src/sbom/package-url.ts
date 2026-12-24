@@ -80,8 +80,8 @@ function problemOf({ type, name, version, sourceName, sourceVersion }: Component
     versions.some((text) => text.length > MAX_VERSION_LENGTH);
   // Such texts are not cut or cleaned: the result would be another package, about which nothing is known.
   if (isTooLong) return "Name or version too long";
-  return [...names, ...versions].some((text) => printable(text) !== text)
-    ? "Name or version with control characters"
+  return names.some((text) => /\s/.test(text)) || [...names, ...versions].some((text) => printable(text) !== text)
+    ? "Name or version with unusual characters"
     : null;
 }
 

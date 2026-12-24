@@ -4,16 +4,8 @@ import { modelVersions, models } from "@/db/schema";
 import { NotFound, PermissionDenied } from "@/domain/errors";
 import type { Actor, Status } from "@/domain/lifecycle";
 import { record } from "@/services/history";
-import {
-  accountHistory,
-  defaultFilter,
-  eligibleOwners,
-  getModel,
-  reviewQueue,
-  search,
-  versionHistory,
-  type RegistryFilter,
-} from "@/services/queries";
+import { defaultFilter, type RegistryFilter } from "@/domain/registry-filter";
+import { accountHistory, eligibleOwners, getModel, reviewQueue, search, versionHistory } from "@/services/queries";
 import { createVersion, getVersion, saveCard } from "@/services/registry";
 import { createUser, updateUser } from "@/services/users";
 import { approve, reopen, reject, submit, withdraw } from "@/services/workflow";

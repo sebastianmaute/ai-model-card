@@ -1,8 +1,9 @@
 import { unstable_rethrow } from "next/navigation";
 import { AppError, ValidationFailed } from "@/domain/errors";
 
-export type ActionResult =
-  | { ok: true }
+/** `data` is what the action returns, if anything. */
+export type ActionResult<T = void> =
+  | { ok: true; data: T }
   | { ok: false; message: string; fields?: Record<string, string> };
 
 export const UNEXPECTED_ERROR = "Something went wrong. Please try again.";
@@ -31,10 +32,9 @@ export function logError(error: unknown): void {
 }
 
 /** Runs an action and turns errors into something that can be shown to the user. */
-export async function runAction(action: () => Promise<void>): Promise<ActionResult> {
+export async function runAction<T>(action: () => Promise<T>): Promise<ActionResult<T>> {
   try {
-    await action();
-    return { ok: true };
+    return { ok: true, data: await action() };
   } catch (error) {
     // Redirects are errors to Next.js, and have to reach it.
     unstable_rethrow(error);

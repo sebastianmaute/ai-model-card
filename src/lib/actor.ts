@@ -30,10 +30,10 @@ export async function requireActor(): Promise<Actor> {
  * Every server action runs through this. Without a session it answers with an error,
  * because a redirect to the login page would throw away what the user typed.
  */
-export function runAsActor(action: (actor: Actor) => Promise<void>): Promise<ActionResult> {
+export function runAsActor<T>(action: (actor: Actor) => Promise<T>): Promise<ActionResult<T>> {
   return runAction(async () => {
     const actor = await getActor(await headers());
     if (actor === null) throw new SessionEnded();
-    await action(actor);
+    return action(actor);
   });
 }

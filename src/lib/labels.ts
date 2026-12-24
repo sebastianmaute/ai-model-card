@@ -1,5 +1,6 @@
 import type { HistoryAction } from "@/db/schema";
 import type { Origin, Risk, Role, Status } from "@/domain/lifecycle";
+import type { SkipReason } from "@/domain/vulnerabilities/component";
 
 export const ROLE_LABELS: Readonly<Record<Role, string>> = {
   viewer: "Viewer",
@@ -22,6 +23,14 @@ export const RISK_LABELS: Readonly<Record<Risk, string>> = { low: "Low", medium:
 export const ORIGIN_LABELS: Readonly<Record<Origin, string>> = {
   in_house: "In-house",
   third_party: "Third-party",
+};
+
+export const SKIP_LABELS: Readonly<Record<SkipReason, string>> = {
+  type: "this kind of package is not covered",
+  version: "no exact version",
+  source_package: "source package unknown",
+  release: "Linux release unknown",
+  internal: "internal package",
 };
 
 export const HISTORY_LABELS: Readonly<Record<HistoryAction, string>> = {

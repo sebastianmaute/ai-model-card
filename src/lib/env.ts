@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { z } from "zod";
+import { placeOf } from "@/sbom/repositories";
 
 function isAddressOrRange(value: string): boolean {
   const [address, prefix, ...rest] = value.split("/");
@@ -32,6 +33,13 @@ const schema = z.object({
     .refine((list) => list.every((part) => FINGERPRINT.test(part)), "must be SHA-256 fingerprints separated by commas"),
   EVIDENCE_KEY_FILE: z.string().default(""),
   EVIDENCE_CERTIFICATE_FILE: z.string().default(""),
+  VULNERABILITY_SOURCE: z.enum(["off", "osv"], 'must be "off" or "osv"').default("off"),
+  VULNERABILITY_PRIVATE_PACKAGES: z.string().default("").transform(listOf),
+  VULNERABILITY_PUBLIC_MIRRORS: z
+    .string()
+    .default("")
+    .transform(listOf)
+    .refine((list) => list.every((address) => placeOf(address) !== null), "must be web addresses separated by commas"),
   BLOCKCHAIN_ANCHORING: z.enum(["off", "opentimestamps"], 'must be "off" or "opentimestamps"').default("off"),
 });
 

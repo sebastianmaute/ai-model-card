@@ -27,7 +27,10 @@ afterEach(() => vi.restoreAllMocks());
 
 const fail = (error: unknown) => runAction(async () => Promise.reject(error));
 
-test("success", async () => expect(await runAction(async () => {})).toEqual({ ok: true }));
+test("success", async () => {
+  expect(await runAction(async () => {})).toEqual({ ok: true });
+  expect(await runAction(async () => 5)).toEqual({ ok: true, data: 5 });
+});
 
 test("expected refusals keep their message and fields", async () => {
   expect(await fail(new PermissionDenied())).toEqual({ ok: false, message: "You are not allowed to do this." });

@@ -1,5 +1,5 @@
 import { ORIGINS, RISKS, STATUSES } from "@/domain/lifecycle";
-import { defaultFilter, type RegistryFilter } from "@/services/queries";
+import { defaultFilter, type RegistryFilter } from "@/domain/registry-filter";
 
 const MAX_TEXT_LENGTH = 200;
 const MAX_PAGE = 100_000;

@@ -25,6 +25,9 @@ test("a complete environment is accepted", () =>
     BLOCKCHAIN_ANCHORING: "off",
     EVIDENCE_KEY_FILE: "",
     EVIDENCE_CERTIFICATE_FILE: "",
+    VULNERABILITY_SOURCE: "off",
+    VULNERABILITY_PRIVATE_PACKAGES: [],
+    VULNERABILITY_PUBLIC_MIRRORS: [],
   }));
 
 test.each([
@@ -32,6 +35,8 @@ test.each([
   ["TIMESTAMP_URL", "file:///c:/x"],
   ["BLOCKCHAIN_ANCHORING", "yes"],
   ["TIMESTAMP_CERTIFICATES", "abcd"],
+  ["VULNERABILITY_SOURCE", "yes"],
+  ["VULNERABILITY_PUBLIC_MIRRORS", "https://nexus.corp/pypi, not an address"],
 ])("%s refuses %s", (name, value) => expect(messageFor({ ...valid, [name]: value })).toContain(name));
 
 test("environment rejects a short secret without showing it", () => {

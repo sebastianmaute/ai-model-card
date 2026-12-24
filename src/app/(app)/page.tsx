@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { EmptyState } from "@/components/empty-state";
+import { Pagination } from "@/components/pagination";
 import { RegistryFilters } from "@/components/registry-filters";
 import { RegistryTable } from "@/components/registry-table";
 import { Button } from "@/components/ui/button";
@@ -8,28 +9,7 @@ import { canManage } from "@/domain/lifecycle";
 import { requireActor } from "@/lib/actor";
 import { todayUtc } from "@/lib/dates";
 import { parseRegistryParams, registryHref } from "@/lib/registry-params";
-import { PAGE_SIZE, search, type RegistryFilter } from "@/services/queries";
-
-function Pagination({ filter, total }: { filter: RegistryFilter; total: number }) {
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  return (
-    <nav aria-label="Pages" className="flex items-center gap-4 text-sm">
-      <span>
-        {total} {total === 1 ? "version" : "versions"}, page {filter.page} of {pages}
-      </span>
-      {filter.page > 1 && (
-        <Link href={registryHref({ ...filter, page: filter.page - 1 })} className="text-primary underline">
-          Previous page
-        </Link>
-      )}
-      {filter.page < pages && (
-        <Link href={registryHref({ ...filter, page: filter.page + 1 })} className="text-primary underline">
-          Next page
-        </Link>
-      )}
-    </nav>
-  );
-}
+import { PAGE_SIZE, search } from "@/services/queries";
 
 export default async function RegistryPage({ searchParams }: PageProps<"/">) {
   const actor = await requireActor();
@@ -52,7 +32,13 @@ export default async function RegistryPage({ searchParams }: PageProps<"/">) {
       ) : (
         <>
           <RegistryTable label="Models" rows={rows} />
-          <Pagination filter={filter} total={total} />
+          <Pagination
+            summary={`${total} ${total === 1 ? "version" : "versions"}`}
+            total={total}
+            pageSize={PAGE_SIZE}
+            page={filter.page}
+            hrefOf={(page) => registryHref({ ...filter, page })}
+          />
         </>
       )}
     </div>
