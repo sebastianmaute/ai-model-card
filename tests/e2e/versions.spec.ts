@@ -134,7 +134,8 @@ test("buttons match permissions", async ({ openAs }) => {
   await expect(owner.getByRole("button", approveButton)).toHaveCount(0);
   await expect(approver.getByRole("button", approveButton)).toBeVisible();
   await expect(approver.getByRole("button", withdrawButton)).toHaveCount(0);
-  await expect(viewer.getByRole("main").getByRole("button")).toHaveCount(0);
+  // Everyone may download evidence, but a viewer can do nothing else.
+  await expect(viewer.getByRole("main").getByRole("button")).toHaveText(["Evidence package"]);
 });
 
 test("incomplete submit lists sections", async ({ openAs }) => {
