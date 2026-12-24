@@ -2,6 +2,9 @@ import { createDb } from "@/db/client";
 import { modelVersions, models } from "@/db/schema";
 import type { Origin, Risk, Role, Status } from "@/domain/lifecycle";
 import { users } from "@/db/auth-schema";
+import { record } from "@/services/history";
+import { getVersion } from "@/services/registry";
+import { snapshotOf } from "@/services/snapshot";
 import { createUser } from "@/services/users";
 import { eq } from "drizzle-orm";
 import { E2E_DATABASE, requireSetting, withDatabase } from "../integration/databases";
@@ -45,6 +48,14 @@ export type SeedVersion = Readonly<{
   purpose: string;
 }>;
 
+/** Only a version whose history contains the submitted card can be approved. */
+async function addHistory(versionId: string, actorId: string): Promise<void> {
+  const version = await getVersion(ownerDb, versionId);
+  const entry = { actorId, modelId: version.model.id, versionId };
+  await ownerDb.transaction((tx) => record(tx, { ...entry, action: "create" }));
+  await ownerDb.transaction((tx) => record(tx, { ...entry, action: "submit", snapshot: snapshotOf(version) }));
+}
+
 /** Adds a model with one version, owned by the shared model owner. Returns the version's id. */
 export async function seedVersion(over: Partial<SeedVersion> = {}): Promise<string> {
   const status = over.status ?? "draft";
@@ -76,5 +87,6 @@ export async function seedVersion(over: Partial<SeedVersion> = {}): Promise<stri
       createdAt: new Date(),
     })
     .returning({ id: modelVersions.id });
+  if (status === "in_review") await addHistory(version.id, owner);
   return version.id;
 }

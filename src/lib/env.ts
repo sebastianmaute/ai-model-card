@@ -8,6 +8,9 @@ function isAddressOrRange(value: string): boolean {
   return prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128));
 }
 
+const FINGERPRINT = /^[0-9a-f]{64}$/;
+const listOf = (value: string): string[] => value.split(",").map((part) => part.trim()).filter(Boolean);
+
 const schema = z.object({
   DATABASE_URL: z
     .string()
@@ -17,11 +20,16 @@ const schema = z.object({
   TRUSTED_PROXIES: z
     .string()
     .default("")
-    .transform((value) => value.split(",").map((part) => part.trim()).filter(Boolean))
+    .transform(listOf)
     .refine((list) => list.every(isAddressOrRange), "must be addresses or ranges separated by commas"),
   TIMESTAMP_URL: z
     .union([z.literal(""), z.url({ protocol: /^https?$/ })], "must be the web address of an RFC 3161 service")
     .default(""),
+  TIMESTAMP_CERTIFICATES: z
+    .string()
+    .default("")
+    .transform((value) => listOf(value.toLowerCase().replaceAll(":", "")))
+    .refine((list) => list.every((part) => FINGERPRINT.test(part)), "must be SHA-256 fingerprints separated by commas"),
   EVIDENCE_KEY_FILE: z.string().default(""),
   BLOCKCHAIN_ANCHORING: z.enum(["off", "opentimestamps"], 'must be "off" or "opentimestamps"').default("off"),
 });

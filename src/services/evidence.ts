@@ -7,6 +7,7 @@ import { contentHash } from "@/domain/chain";
 import { AppError } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
 import { cardHash } from "@/domain/version-state";
+import { readOts } from "@/anchors/opentimestamps";
 import { checkEvidence } from "@/evidence/check";
 import { PREDICATE_TYPE, STATEMENT_TYPE, type Statement } from "@/evidence/format";
 import { publicKeyPem, signStatement } from "@/evidence/signing";
@@ -40,7 +41,15 @@ async function readChain(db: DbOrTx, versionId: string): Promise<{ chain: string
   }
 }
 
-/** For each entry the first proof of each kind that covers it, because that one shows the earliest time. */
+type Anchor = Awaited<ReturnType<typeof readAnchors>>[number];
+
+const isComplete = ({ method, proof, hash }: Anchor): boolean =>
+  method === "rfc3161" || readOts(Buffer.from(proof, "base64"), hash).blocks.length > 0;
+
+/**
+ * For each entry the first proof of each kind that covers it, because that one shows the earliest time.
+ * A blockchain proof that is still pending only counts if there is no finished one.
+ */
 async function readProofs(db: DbOrTx, entries: Entries): Promise<Predicate["proofs"]> {
   // Later proofs of the same entry and kind are more complete, so they replace earlier ones.
   const anchors = [
@@ -49,9 +58,14 @@ async function readProofs(db: DbOrTx, entries: Entries): Promise<Predicate["proo
   const kinds = new Set(anchors.map(({ method, provider }) => `${method} ${provider}`));
   const useful = [...kinds].flatMap((kind) => {
     const ofKind = anchors.filter(({ method, provider }) => `${method} ${provider}` === kind);
-    return entries.flatMap(({ seq }) => ofKind.find((anchor) => anchor.seq >= seq) ?? []);
+    return entries.flatMap(({ seq }) => covering(ofKind, seq) ?? []);
   });
   return [...new Set(useful)].map(({ seq, hash, method, provider, proof }) => ({ seq, hash, method, provider, proof }));
+}
+
+function covering(anchors: readonly Anchor[], seq: number): Anchor | undefined {
+  const candidates = anchors.filter((anchor) => anchor.seq >= seq);
+  return candidates.find(isComplete) ?? candidates[0];
 }
 
 async function readPeople(db: DbOrTx, version: VersionDetail, entries: Entries): Promise<Predicate["people"]> {

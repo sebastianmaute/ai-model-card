@@ -1,10 +1,12 @@
 import { asc, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { historyEntries, models } from "@/db/schema";
+import { historyEntries, modelVersions, models } from "@/db/schema";
 import { GENESIS_HASH } from "@/domain/chain";
 import { PermissionDenied } from "@/domain/errors";
+import { record } from "@/services/history";
 import { integrityReport, verifyHistory } from "@/services/integrity";
 import { createVersion, getVersion } from "@/services/registry";
+import { snapshotOf } from "@/services/snapshot";
 import { createUser, setPassword, updateUser } from "@/services/users";
 import { reject, reopen, retire, withdraw } from "@/services/workflow";
 import { db, makeApproved, makeDraft, makeUser, ownerPool, submitDraft } from "./helpers";
@@ -53,9 +55,9 @@ test("simultaneous entries form one chain", async () => {
 
 test("history longer than one batch is checked to the end", async () => {
   const { versionId } = await makeApproved();
-  expect((await verifyHistory(db, 2)).problems).toEqual([]);
+  expect((await verifyHistory(db, { batchSize: 2 })).problems).toEqual([]);
   await tamper("UPDATE history_entries SET conditions = 'none' WHERE action = 'approve'");
-  expect((await verifyHistory(db, 2)).problems).toContain("Entry 4 was changed after it was written.");
+  expect((await verifyHistory(db, { batchSize: 2 })).problems).toContain("Entry 4 was changed after it was written.");
   expect(versionId).toBeTruthy();
 });
 
@@ -88,7 +90,7 @@ test.each([
   ["card", "risk = 'high'"],
   ["card", "label = '9.9'"],
   ["conditions", "conditions = NULL"],
-  ["approver", "approver_id = submitter_id"],
+  ["approver, approver's name", "approver_id = submitter_id"],
   ["expiry date", "expires_on = '2999-01-01'"],
   ["approval time", "approved_at = approved_at - interval '1 day'"],
   ["submitter", "submitter_id = approver_id"],
@@ -124,4 +126,45 @@ test("only admins and approvers get the report", async () => {
     expect(await integrityReport(db, await makeUser(role))).toMatchObject({ problems: [] });
   for (const role of ["viewer", "model_owner"] as const)
     await expect(integrityReport(db, await makeUser(role))).rejects.toThrow(PermissionDenied);
+});
+
+const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+test("an approval by the owner is found, although the chain is correct", async () => {
+  const owner = await makeUser("model_owner");
+  const versionId = await makeDraft(owner);
+  await submitDraft(owner, versionId);
+  const approvedAt = new Date();
+  const expiresOn = day(30);
+  // Only needs the rights of the app's own database account.
+  await db.transaction(async (tx) => {
+    await tx.update(modelVersions).set({ status: "approved", approverId: owner.id, approvedAt, expiresOn });
+    const version = await getVersion(tx, versionId);
+    const approval = { expiresOn, approvedAt: approvedAt.toISOString(), approverName: "Test model_owner" };
+    const snapshot = { ...snapshotOf(version), approval };
+    await record(tx, { action: "approve", actorId: owner.id, modelId: version.model.id, versionId, snapshot });
+  });
+  expect((await verifyHistory(db)).problems).toEqual([
+    `Version ${versionId} breaks the rules: "approve" by someone who had worked on this version.`,
+  ]);
+});
+
+test("a changed name of the approver is found", async () => {
+  const { versionId, approver } = await makeApproved();
+  await ownerPool.query("UPDATE users SET name = 'Dr. Somebody Else' WHERE id = $1", [approver.id]);
+  expect((await verifyHistory(db)).problems).toEqual([
+    `Version ${versionId} does not match its history: approver's name.`,
+  ]);
+});
+
+test("saved command output shows whether the newest entries were removed", async () => {
+  await makeApproved();
+  const { entries: seq, headHash: hash } = await verifyHistory(db);
+  expect((await verifyHistory(db, { saved: { seq, hash } })).problems).toEqual([]);
+  expect((await verifyHistory(db, { saved: { seq, hash: "0".repeat(64) } })).problems).toEqual([
+    "Entry 4 is not the one from the saved output.",
+  ]);
+  expect((await verifyHistory(db, { saved: { seq: 9, hash } })).problems).toEqual([
+    "Entry 9 from the saved output is missing.",
+  ]);
 });

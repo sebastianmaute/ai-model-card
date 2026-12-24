@@ -22,6 +22,13 @@ export type Timestamp = Readonly<{
   fingerprint: string;
 }>;
 
+/** Clocks differ a little, so an entry may seem slightly newer than the timestamp that covers it. */
+const CLOCK_TOLERANCE_MS = 10 * 60 * 1000;
+
+/** Nothing can be confirmed before it exists. */
+export const isTooEarly = (provenAt: Date, entryTime: Date): boolean =>
+  entryTime.getTime() - provenAt.getTime() > CLOCK_TOLERANCE_MS;
+
 const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => new Uint8Array(bytes).buffer;
 const sha256Of = (data: string | Uint8Array): Buffer => createHash("sha256").update(data).digest();
 

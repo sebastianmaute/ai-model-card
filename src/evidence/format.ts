@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { STORED_STATUSES } from "@/domain/lifecycle";
 
 export const PAYLOAD_TYPE = "application/vnd.in-toto+json";
 export const STATEMENT_TYPE = "https://in-toto.io/Statement/v1";
@@ -40,9 +41,10 @@ const predicate = z.object({
   publicKey: z.string(),
   version: z.object({
     id: z.string(),
-    status: z.string(),
+    status: z.enum(STORED_STATUSES),
     submitterId: optionalText,
     approverId: optionalText,
+    approverName: optionalText,
     approvedAt: optionalText,
     expiresOn: optionalText,
     conditions: optionalText,

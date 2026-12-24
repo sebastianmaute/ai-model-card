@@ -54,18 +54,26 @@ pnpm start
 
 ## Prove that the history is genuine
 
-Every history entry contains a hash of the entry before it. `pnpm verify-history` recalculates the chain, compares it with all versions and outside proofs, and exits with 1 if anything is wrong. Admins and approvers see the same result on the **Integrity** page.
+Every history entry contains a hash of the entry before it. `pnpm verify-history` recalculates the chain, compares it with all versions and outside proofs, checks that every decision followed the approval rules, and exits with 1 if anything is wrong. Admins and approvers see the same result on the **Integrity** page.
 
 ### Outside proofs (optional)
 
-The chain alone does not stop someone with full access to the database, who could recalculate all of it. An outside proof does. Both kinds are off by default, and send only a hash:
+The chain alone does not stop someone with full access to the database, who could recalculate all of it. An outside proof makes this visible, as long as the proof itself is not lost. Both kinds are off by default, and send only a hash:
 
 | Setting in `.env` | Effect |
 |---|---|
 | `TIMESTAMP_URL=http://…` | An RFC 3161 service signs the newest hash together with the time |
 | `BLOCKCHAIN_ANCHORING=opentimestamps` | The public OpenTimestamps calendars write it to the Bitcoin blockchain. This is free and needs no wallet or coins |
 
-Then run `pnpm anchor-history` every day, for example with the Windows Task Scheduler. It adds a proof for the newest entry, completes earlier blockchain proofs (Bitcoin needs some hours), and checks everything. It exits with 1 if something failed, so let the scheduler tell you about that. Also keep its output somewhere that database administrators cannot change.
+Then run `pnpm anchor-history` every day, for example with the Windows Task Scheduler. It adds a proof for the newest entry, completes earlier blockchain proofs (Bitcoin needs some hours), and checks everything. It exits with 1 if something failed, so let the scheduler tell you about that. 
+
+**Save its output every time**, somewhere that database administrators cannot change. The proofs are stored in the same database, so someone with full access could delete them together with the newest entries. To find out, compare a saved `Newest entry` with the current history:
+
+```
+pnpm verify-history 12:ab34…
+```
+
+Anyone can run a timestamp service with a well-known name. Compare the certificate on the **Integrity** page with the one from your service, and put its fingerprint into `TIMESTAMP_CERTIFICATES`. From then on, others are refused.
 
 ### Evidence packages (optional)
 
@@ -79,6 +87,8 @@ Auditors only need Node.js 22 or later, and no connection:
 ```
 node verify-evidence.mjs FILE --key FINGERPRINT
 ```
+
+It exits with 0 if all checks passed, 1 if something is wrong, and 2 if it ran without `--key`: then nobody knows who signed the package. With `--timestamp-cert FINGERPRINT`, it also insists on the certificate of the timestamp service.
 
 The package is an in-toto statement in a DSSE envelope, signed with ECDSA P-256, so other supply-chain tools can read it too. Its timestamps are standard `.tsr` and `.ots` files in Base64. They were made for the 64 characters of the chain hash as text.
 
@@ -94,10 +104,10 @@ Articles 19 and 26 of the EU AI Act ask for logs of high-risk systems to be kept
 
 - An admin who sets someone's password could sign in as them. The history shows that the password was set. Only single sign-on removes this risk.
 - A model's name and owner cannot be changed. If an owner leaves, an admin can still manage the model.
-- History cannot be changed, so personal data in it cannot be erased. Do not write personal data into reasons and conditions.
+- History cannot be changed, so personal data in it cannot be erased. Do not write personal data into reasons and conditions. Every approval also keeps the name of the approver.
 - The text of a draft is not protected by the history until it is submitted.
 - The integrity check does not notice if someone gives a user another role directly in the database.
-- The app shows who signed a timestamp, but does not decide whether you should trust them. It also does not look up Bitcoin blocks: compare the merkle root yourself.
+- The app shows who signed a timestamp, but does not decide whether you should trust them. Set `TIMESTAMP_CERTIFICATES` for that. It also does not look up Bitcoin blocks: compare the merkle root yourself.
 - PDF exports show Latin, Greek and Cyrillic letters. Others, such as Chinese characters and emoji, appear as boxes. All other formats contain them.
 
 ## Develop

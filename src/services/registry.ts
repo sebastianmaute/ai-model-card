@@ -169,7 +169,7 @@ export async function createVersion(db: Db, actor: Actor, modelId: string, newLa
   const id = parseId(modelId);
   try {
     return await db.transaction(async (tx) => {
-      const [model] = await tx.select().from(models).where(eq(models.id, id)).for("update");
+      const [model] = await tx.select().from(models).where(eq(models.id, id)).for("no key update");
       if (!model) throw new NotFound();
       if (!canManage(actor, model.ownerId)) throw new PermissionDenied();
       const input = parseInput(z.object({ label }), { label: newLabel });

@@ -6,7 +6,7 @@ import { verifyHistory } from "@/services/integrity";
 const OUTCOMES: Readonly<Record<AnchorOutcome, string>> = {
   added: "proof added",
   current: "already has a proof",
-  confirmed: "now confirmed in the Bitcoin blockchain",
+  completed: "now names a Bitcoin block (compare its merkle root with a block explorer)",
   failed: "FAILED",
 };
 
@@ -24,8 +24,8 @@ async function main(): Promise<void> {
       console.log(`Entry ${seq}, ${provider}: ${OUTCOMES[outcome]}${reason ? `. ${reason}` : ""}`);
     }
     // Proofs only help if someone notices that the history no longer matches them.
-    const { headHash, problems } = await verifyHistory(db);
-    console.log(`Newest hash: ${headHash}`);
+    const { entries, headHash, problems } = await verifyHistory(db, { timestampSigners: settings.timestampSigners });
+    console.log(`Newest entry: ${entries}:${headHash}`);
     for (const problem of problems) console.error(problem);
     const hasFailed = problems.length > 0 || results.some(({ outcome }) => outcome === "failed");
     process.exitCode = hasFailed ? 1 : 0;

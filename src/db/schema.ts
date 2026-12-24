@@ -26,7 +26,7 @@ export type CardSnapshot = Card &
     label: string;
     model: Readonly<{ name: string; origin: Origin; provider: string | null; ownerId: string }>;
     /** Only in approvals. */
-    approval?: Readonly<{ expiresOn: string; approvedAt: string }>;
+    approval?: Readonly<{ expiresOn: string; approvedAt: string; approverName: string }>;
   }>;
 /** What an account looked like after a change. Never contains a password. */
 export type AccountSnapshot = Readonly<{ role: Role; isActive: boolean }>;

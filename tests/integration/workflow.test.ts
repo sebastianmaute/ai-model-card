@@ -8,7 +8,7 @@ import { InvalidTransition, NotFound, PermissionDenied, StaleEdit } from "@/doma
 import type { Actor } from "@/domain/lifecycle";
 import { createModel, createVersion, getVersion, saveCard } from "@/services/registry";
 import { approve, reject, reopen, retire, submit, withdraw } from "@/services/workflow";
-import { FULL_CARD, db, makeDraft, makeUser, ownerDb } from "./helpers";
+import { FULL_CARD, db, makeDraft, makeUser, ownerDb, ownerPool, submitDraft } from "./helpers";
 
 const TODAY = "2027-01-10";
 const decision = (expectedRevision = 2) => ({
@@ -239,4 +239,14 @@ test("unknown versions are not found", async () => {
   const owner = await makeUser("model_owner");
   await expect(withdraw(db, owner, "abc")).rejects.toThrow(NotFound);
   await expect(withdraw(db, owner, crypto.randomUUID())).rejects.toThrow(NotFound);
+});
+
+test("a card that was changed past the app after submitting cannot be approved", async () => {
+  const owner = await makeUser("model_owner");
+  const versionId = await makeDraft(owner);
+  await submitDraft(owner, versionId);
+  await ownerPool.query("UPDATE model_versions SET risks = 'none'");
+  const input = { expiresOn: "2999-12-31", conditions: null, today: "2027-01-01", expectedRevision: 2 };
+  await expect(approve(db, await makeUser("approver"), versionId, input)).rejects.toThrow("not the one that was submitted");
+  expect((await getVersion(db, versionId)).status).toBe("in_review");
 });

@@ -3,6 +3,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getDb } from "@/db/client";
 import { requireActor } from "@/lib/actor";
+import { env } from "@/lib/env";
 import { orNotFound } from "@/lib/pages";
 import { formatDateTime } from "@/lib/dates";
 import { listProofs, type Proof } from "@/services/anchors";
@@ -14,6 +15,9 @@ const SHOWN_PROBLEMS = 100;
 
 const PROOF_STATES: Readonly<Record<Proof["state"], string>> = {
   confirmed: "Confirmed",
+  signerUnchecked: "Signer not checked",
+  blockUnchecked: "Block not checked",
+  unexpected: "Unexpected signer",
   pending: "Pending",
   damaged: "Damaged",
 };
@@ -26,7 +30,12 @@ function Proofs({ proofs }: { proofs: readonly Proof[] }) {
       </h2>
       <p className="text-sm text-muted-foreground">
         A timestamp service or the Bitcoin blockchain confirms the hash of an entry, and with it everything before.
-        Without such a proof, someone with full access to the database could rewrite the whole history unnoticed.
+        Without such a proof, someone with full access to the database could rewrite the whole history unnoticed. They
+        could also delete the proofs stored here, so compare saved output of the daily command with the current history.
+      </p>
+      <p className="text-sm text-muted-foreground">
+        “Not checked” means that you should compare the certificate with the one from the timestamp service, or the
+        merkle root with a block explorer.
       </p>
       {proofs.length === 0 ? (
         <p>There are no outside proofs yet. An administrator of the server can switch them on.</p>
@@ -37,7 +46,7 @@ function Proofs({ proofs }: { proofs: readonly Proof[] }) {
               <TableHead>Up to entry</TableHead>
               <TableHead>Service</TableHead>
               <TableHead>State</TableHead>
-              <TableHead>Confirmed at</TableHead>
+              <TableHead>Time in the proof</TableHead>
               <TableHead>Details</TableHead>
             </TableRow>
           </TableHeader>
@@ -60,8 +69,11 @@ function Proofs({ proofs }: { proofs: readonly Proof[] }) {
 
 export default async function IntegrityPage() {
   const actor = await requireActor();
+  const timestampSigners = env().TIMESTAMP_CERTIFICATES;
   const [{ entries, headHash, problems }, proofs] = await orNotFound(
-    Promise.all([integrityReport(getDb(), actor), listProofs(getDb(), actor)]),
+    Promise.all([integrityReport(getDb(), actor, { timestampSigners }),
+      listProofs(getDb(), actor, timestampSigners),
+    ]),
   );
   return (
     <div className="flex max-w-4xl flex-col gap-6">
@@ -72,8 +84,8 @@ export default async function IntegrityPage() {
       </p>
       {problems.length === 0 ? (
         <Alert>
-          <AlertTitle>The history is intact</AlertTitle>
-          <AlertDescription>No entry was changed or removed, and all versions match.</AlertDescription>
+          <AlertTitle>No problems found</AlertTitle>
+          <AlertDescription>The entries fit together, follow the approval rules, and match all versions.</AlertDescription>
         </Alert>
       ) : (
         <Alert variant="destructive">
@@ -85,8 +97,8 @@ export default async function IntegrityPage() {
         </Alert>
       )}
       <div className="text-sm">
-        <p>{entries} entries checked. Newest hash:</p>
-        <p className="font-mono wrap-anywhere">{headHash}</p>
+        <p>{entries} entries checked. Newest entry:</p>
+        <p className="font-mono wrap-anywhere">{`${entries}:${headHash}`}</p>
       </div>
       {problems.length > 0 && (
         <ul aria-label="Problems" className="flex list-disc flex-col gap-1 pl-5 wrap-anywhere">

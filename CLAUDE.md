@@ -21,10 +21,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Rules that span several files
 
 - **`expired` is never stored.** `effectiveStatus` calculates it from the expiry date (valid through that day, UTC). `hasStatus` in `queries.ts` repeats the rule in SQL for correct totals. Change both.
-- **History is written in the same transaction as the change**, by `record`, and must be the last statement, because it holds a lock that all writers wait for. The hash chain covers every field in `contentOf`. Changing `contentOf`, `canonicalJson` or `snapshotOf` breaks the check of existing entries and packages.
-- **Everything a reviewer sees belongs in `snapshotOf`.** Otherwise it can be changed after approval without anyone noticing. `src/domain/version-state.ts` replays the history and compares it with the stored version.
+- **History is written in the same transaction as the change**, by `record`, and must be the last statement, because it holds a lock that all writers wait for. Lock rows before it only with `.for("no key update")`: `FOR UPDATE` causes deadlocks with entries that refer to the row. The hash chain covers every field in `contentOf`. Changing `contentOf`, `canonicalJson` or `snapshotOf` breaks the check of existing entries and packages.
+- **Everything a reviewer sees belongs in `snapshotOf`.** Otherwise it can be changed after approval without anyone noticing. `src/domain/version-state.ts` replays the history, compares it with the stored version, and reports entries that break the rules in `lifecycle.ts`. Change both.
 - **Who may approve** depends on the history: not the owner, the submitter, or anyone who created or edited the version. `factsOf` collects this for `can` and `check` in `lifecycle.ts`. Admins never approve.
-- **Every page, action and route calls `await requireActor()` itself**, since layouts and the proxy do not protect them. `tests/unit/guards.test.ts` enforces this, and that server actions live in files called `actions.ts`.
+- **Every page and route calls `await requireActor()` itself, and every action runs in `runAsActor`**, since layouts and the proxy do not protect them. Actions must not redirect to the login page, because typed text would be lost. `tests/unit/guards.test.ts` enforces this, and that server actions live in files called `actions.ts`.
 - **All times come from the app's clock**, never from the database, so that tests can move it.
 - **The Better Auth admin plugin is not used.** It would add its own endpoints that change users without a history entry. `users.ts` does this instead, and protects the last active admin.
 - **New tables need explicit rights** for `modelcard_app` in a hand-written part of the migration, as in `drizzle/0001_*.sql` and `0004_*.sql`.
@@ -34,5 +34,5 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Tests
 
 - Integration tests use one database per worker and empty it before each test. Browser tests share one database, so use `uniqueName`.
-- `seedVersion` in browser tests writes past the services. Such versions have no history, and the integrity check reports them.
+- `seedVersion` in browser tests writes past the services. Except for `in_review`, such versions have no history, and the integrity check reports them.
 - PostgreSQL messages depend on the server's language. Compare error codes.

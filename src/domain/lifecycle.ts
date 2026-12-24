@@ -59,6 +59,11 @@ const RULES: Readonly<Record<Action, Rule>> = {
   },
 };
 
+/** The statuses an action connects, for reading the history. It can contain other actions too. */
+export function stepOf(action: string): Readonly<{ from: StoredStatus; to: StoredStatus }> | null {
+  return Object.hasOwn(RULES, action) ? RULES[action as Action] : null;
+}
+
 /** Returns the status the action leads to, or throws if it is not possible. */
 export function check(action: Action, actor: Actor, version: VersionFacts): StoredStatus {
   const rule = RULES[action];

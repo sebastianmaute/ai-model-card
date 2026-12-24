@@ -1,7 +1,7 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import { PUBLIC_CALENDARS, isPublicCalendar, readOts, requestOts, upgradeOts } from "@/anchors/opentimestamps";
 import { ProofError } from "@/anchors/proof-error";
-import { readTimestamp, requestTimestamp } from "@/anchors/rfc3161";
+import { isTooEarly, readTimestamp, requestTimestamp } from "@/anchors/rfc3161";
 import type { Db, DbOrTx } from "@/db/client";
 import { historyAnchors, historyEntries, type AnchorMethod } from "@/db/schema";
 import { PermissionDenied } from "@/domain/errors";
@@ -13,12 +13,15 @@ const SHOWN_PROOFS = 100;
 
 export type AnchorSettings = Readonly<{
   timestampUrl: string | null;
+  /** Fingerprints of the only certificates that timestamps may have. Empty if any may. */
+  timestampSigners?: readonly string[];
   blockchain: Readonly<{ calendars: readonly string[]; isTrusted: (calendar: string) => boolean }> | null;
 }>;
 
 export function anchorSettings(env: Env): AnchorSettings {
   return {
     timestampUrl: env.TIMESTAMP_URL || null,
+    timestampSigners: env.TIMESTAMP_CERTIFICATES,
     blockchain:
       env.BLOCKCHAIN_ANCHORING === "opentimestamps"
         ? { calendars: PUBLIC_CALENDARS, isTrusted: isPublicCalendar }
@@ -27,7 +30,7 @@ export function anchorSettings(env: Env): AnchorSettings {
 }
 
 /** "current" means that the newest entry already had a proof. */
-export type AnchorOutcome = "added" | "current" | "confirmed" | "failed";
+export type AnchorOutcome = "added" | "current" | "completed" | "failed";
 export type AnchorResult = Readonly<{
   seq: number;
   method: AnchorMethod;
@@ -40,14 +43,23 @@ type Position = Readonly<{ seq: number; hash: string }>;
 type Service = Readonly<{ method: AnchorMethod; provider: string; request: (hash: string) => Promise<Buffer> }>;
 type StoredAnchor = typeof historyAnchors.$inferSelect;
 
-function servicesOf({ timestampUrl, blockchain }: AnchorSettings): Service[] {
+async function requestFromSigner(url: string, hash: string, signers: readonly string[]): Promise<Buffer> {
+  const proof = await requestTimestamp(url, hash);
+  const { fingerprint } = await readTimestamp(proof, hash);
+  if (signers.length > 0 && !signers.includes(fingerprint)) {
+    throw new ProofError(`The timestamp was signed with an unexpected certificate: ${fingerprint}`);
+  }
+  return proof;
+}
+
+function servicesOf({ timestampUrl, timestampSigners = [], blockchain }: AnchorSettings): Service[] {
   return [
     ...(timestampUrl
       ? [
           {
             method: "rfc3161" as const,
             provider: new URL(timestampUrl).hostname,
-            request: (hash: string) => requestTimestamp(timestampUrl, hash),
+            request: (hash: string) => requestFromSigner(timestampUrl, hash, timestampSigners),
           },
         ]
       : []),
@@ -118,7 +130,7 @@ async function completePending(
       const upgraded = await upgradeOts(proofBytes(anchor), hash, isTrusted);
       if (!upgraded) continue;
       await store(db, { seq, hash }, { method, provider }, upgraded);
-      results.push({ seq, method, provider, outcome: "confirmed" });
+      results.push({ seq, method, provider, outcome: "completed" });
     } catch (error) {
       if (!(error instanceof ProofError)) throw error;
       results.push({ seq, method, provider, outcome: "failed", reason: error.message });
@@ -142,35 +154,43 @@ export async function anchorHead(db: Db, settings: AnchorSettings): Promise<Anch
   return [...results, ...completed];
 }
 
+/** Only "confirmed" is certain. The other states say what the reader still has to compare. */
+export type ProofState = "confirmed" | "signerUnchecked" | "blockUnchecked" | "unexpected" | "pending" | "damaged";
 export type Proof = Readonly<{
   seq: number;
   method: AnchorMethod;
   provider: string;
-  state: "confirmed" | "pending" | "damaged";
+  state: ProofState;
   detail: string;
   /** When the service saw the hash. Unknown for the blockchain, because the proof only names the block. */
   provenAt: Date | null;
 }>;
 
-async function describe(anchor: StoredAnchor): Promise<Proof> {
+function signerState(fingerprint: string, signers: readonly string[]): ProofState {
+  if (signers.length === 0) return "signerUnchecked";
+  return signers.includes(fingerprint) ? "confirmed" : "unexpected";
+}
+
+async function describe(anchor: StoredAnchor, signers: readonly string[]): Promise<Proof> {
   const { seq, hash, method, provider } = anchor;
   const proof = { seq, method, provider, provenAt: null };
   try {
     if (method === "rfc3161") {
-      const { at, signer, issuer } = await readTimestamp(proofBytes(anchor), hash);
-      return { ...proof, state: "confirmed", detail: `${signer} (${issuer})`, provenAt: at };
+      const { at, signer, issuer, fingerprint } = await readTimestamp(proofBytes(anchor), hash);
+      const detail = `${signer} (${issuer}), certificate ${fingerprint}`;
+      return { ...proof, state: signerState(fingerprint, signers), detail, provenAt: at };
     }
     const { blocks } = readOts(proofBytes(anchor), hash);
     if (blocks.length === 0) return { ...proof, state: "pending", detail: "Waiting for the Bitcoin blockchain" };
     const [{ height, merkleRoot }] = blocks;
-    return { ...proof, state: "confirmed", detail: `Bitcoin block ${height}, merkle root ${merkleRoot}` };
+    return { ...proof, state: "blockUnchecked", detail: `Bitcoin block ${height}, merkle root ${merkleRoot}` };
   } catch (error) {
     if (!(error instanceof ProofError)) throw error;
     return { ...proof, state: "damaged", detail: error.message };
   }
 }
 
-export async function listProofs(db: Db, actor: Actor): Promise<Proof[]> {
+export async function listProofs(db: Db, actor: Actor, signers: readonly string[] = []): Promise<Proof[]> {
   if (actor.role !== "admin" && actor.role !== "approver") throw new PermissionDenied();
   const newest = await db
     .select()
@@ -180,25 +200,34 @@ export async function listProofs(db: Db, actor: Actor): Promise<Proof[]> {
   const timestamps = newest.filter(({ method }) => method === "rfc3161");
   const blockchain = latestPerEntry(newest.filter(({ method }) => method === "opentimestamps").toReversed());
   const shown = [...timestamps, ...blockchain].toSorted((a, b) => b.seq - a.seq);
-  return Promise.all(shown.map(describe));
+  return Promise.all(shown.map((anchor) => describe(anchor, signers)));
 }
 
 export const readAnchors = (db: DbOrTx): Promise<StoredAnchor[]> =>
   db.select().from(historyAnchors).orderBy(asc(historyAnchors.seq), asc(historyAnchors.createdAt));
 
-/** Compares stored proofs with the chain. `hashes` holds the current hash of every anchored entry. */
+/** The current hash of an entry, and the newest time of all entries up to it. */
+export type AnchoredEntry = Readonly<{ hash: string; newestTime: Date }>;
+
+/** Compares stored proofs with the entries in the chain that they were made for. */
 export async function checkAnchors(
   anchors: readonly StoredAnchor[],
-  hashes: ReadonlyMap<number, string>,
+  entries: ReadonlyMap<number, AnchoredEntry>,
+  signers: readonly string[],
 ): Promise<string[]> {
   const problems: string[] = [];
   for (const anchor of anchors) {
     const { seq, provider } = anchor;
-    const current = hashes.get(seq);
+    const current = entries.get(seq);
     if (current === undefined) problems.push(`Entry ${seq}, which was confirmed by ${provider}, is missing.`);
-    else if (current !== anchor.hash) problems.push(`Entry ${seq} is not the one that was confirmed by ${provider}.`);
-    if ((await describe(anchor)).state === "damaged") {
-      problems.push(`The proof of ${provider} for entry ${seq} is damaged.`);
+    else if (current.hash !== anchor.hash) problems.push(`Entry ${seq} is not the one that was confirmed by ${provider}.`);
+    const { state, provenAt } = await describe(anchor, signers);
+    if (state === "damaged") problems.push(`The proof of ${provider} for entry ${seq} is damaged.`);
+    if (state === "unexpected") {
+      problems.push(`The proof of ${provider} for entry ${seq} was signed with an unexpected certificate.`);
+    }
+    if (current && provenAt && isTooEarly(provenAt, current.newestTime)) {
+      problems.push(`Entries up to ${seq} are dated later than the proof of ${provider} that covers them.`);
     }
   }
   return [...new Set(problems)];

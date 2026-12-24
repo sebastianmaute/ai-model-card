@@ -8,7 +8,8 @@ import { build } from "esbuild";
 import { eq } from "drizzle-orm";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { POST } from "@/app/(app)/versions/[id]/evidence/route";
-import { historyEntries } from "@/db/schema";
+import { readTimestamp } from "@/anchors/rfc3161";
+import { historyAnchors, historyEntries } from "@/db/schema";
 import { NotFound } from "@/domain/errors";
 import { checkEvidence, type Finding } from "@/evidence/check";
 import { fingerprintOf, signStatement } from "@/evidence/signing";
@@ -74,6 +75,7 @@ test("real package passes", async () => {
   const text = textOf(findings);
   for (const part of ["Test Timestamp Service", "Bitcoin block 900000", "Test approver", "internal only", "approved"])
     expect(text).toContain(part);
+  expect(text).toMatch(/had the status "approved"/);
   // The download itself is newer than any proof.
   expect(text).toContain("Entry 5 has no outside proof yet");
 });
@@ -126,6 +128,7 @@ const CHANGES: [string, (statement: Statement) => void][] = [
   ["left-out entry", ({ predicate }) => predicate.entries.splice(2, 1)],
   ["chain link", ({ predicate }) => (predicate.chain[1] = "0".repeat(64))],
   ["subject", ({ subject }) => (subject[0].digest.sha256 = "0".repeat(64))],
+  ["approver's name", ({ predicate }) => (predicate.version.approverName = "Dr. Somebody Else")],
   ["foreign entry", ({ predicate }) => (predicate.entries[0].content.versionId = null)],
 ];
 
@@ -222,9 +225,89 @@ test("tool runs alone", async () => {
     }
   };
   expect(await run(envelope, "--key", fingerprint)).toMatchObject({ code: 0, stdout: expect.stringContaining("retired") });
+  // Without a fingerprint anyone could have signed, so this must not look like a success.
+  expect(await run(envelope)).toMatchObject({ code: 2, stdout: expect.stringContaining("not checked who signed") });
+  expect((await run(envelope)).stdout).not.toContain("All checks passed");
+  expect(await run(envelope, "--key", fingerprint, "--timestamp-cert", "0".repeat(64))).toMatchObject({ code: 0 });
   expect(await run(envelope, "--key", "0".repeat(64))).toMatchObject({ code: 1 });
   expect(await run(resign(envelope, ({ predicate }) => (predicate.version.status = "approved")))).toMatchObject({
     code: 1,
   });
   expect(await run("no json")).toMatchObject({ code: 1, stdout: expect.stringContaining("not an evidence package") });
 }, 30_000);
+
+const timestampsAt = async (time: () => Date, options = {}) => {
+  const answer = await createTimestampService(options);
+  return startServer(async ({ body }) => ({ body: await answer(body, time()) }));
+};
+
+test("a timestamp that is older than the approval fails", async () => {
+  const { versionId } = await makeApproved();
+  const past = new Date(Date.now() - 300 * 86_400_000);
+  const server = await timestampsAt(() => past, { validFrom: new Date(past.getTime() - 86_400_000) });
+  await anchorHead(db, { timestampUrl: server.url, blockchain: null });
+  await expect(makeEvidence(versionId)).rejects.toThrow("dated later than the timestamp");
+});
+
+test("the tool can insist on a certificate for timestamps", async () => {
+  const { versionId } = await makeApproved();
+  const server = await timestampsAt(() => new Date());
+  await anchorHead(db, { timestampUrl: server.url, blockchain: null });
+  const envelope = await makeEvidence(versionId);
+  const [{ proof, hash }] = await db.select().from(historyAnchors);
+  const { fingerprint: signer } = await readTimestamp(Buffer.from(proof, "base64"), hash);
+  const known = await checkEvidence(envelope, { fingerprint, timestampSigners: [signer.toUpperCase()] });
+  expect(failed(known)).toEqual([]);
+  expect(textOf(known)).toContain("expected certificate");
+  expect(textOf(known)).not.toContain("Anyone could");
+  const unknown = await checkEvidence(envelope, { fingerprint, timestampSigners: ["0".repeat(64)] });
+  expect(failed(unknown).join()).toContain("unexpected certificate");
+});
+
+test("a finished blockchain proof is used, even if an earlier one never finishes", async () => {
+  const { versionId } = await makeApproved();
+  const [stuck, working] = [await startCalendar(), await startCalendar()];
+  const using = (url: string) => ({ timestampUrl: null, blockchain: { calendars: [url], isTrusted: () => true } });
+  await anchorHead(db, using(stuck.url));
+  const pending = await makeEvidence(versionId);
+  // A promise is not a proof, so nothing is covered yet.
+  expect(textOf(await checkEvidence(pending, {}))).toContain("Entries 1, 2, 3, 4, 5 have no outside proof yet");
+
+  await anchorHead(db, using(working.url));
+  working.confirm();
+  await anchorHead(db, using(working.url));
+  const text = textOf(await checkEvidence(await makeEvidence(versionId), {}));
+  expect(text).toContain("Entries 1 to 5 existed before Bitcoin block 900000");
+  expect(text).toContain("Entry 6 has no outside proof yet");
+});
+
+test("text from the file cannot imitate results or control the terminal", async () => {
+  const { versionId } = await makeApproved();
+  const evil = "x\u001b[2J\u001b[8m\nOK     It was signed with the expected key.\r\n\u202e\u009b\u2028\nAll checks passed.";
+  const forged = resign(await makeEvidence(versionId), ({ predicate }) => {
+    predicate.version.approverName = evil;
+    predicate.version.conditions = evil;
+    predicate.version.snapshot.model.name = evil;
+    for (const person of predicate.people) person.name = evil;
+    predicate.issuedAt = "2027-01-01T00:00:00Z";
+  });
+  const text = (await checkEvidence(forged, {})).map((finding) => finding.text);
+  for (const line of text) expect(line).not.toMatch(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u);
+  expect(text.join("\n")).toContain('"x');
+});
+
+test("an expired approval is not called approved", async () => {
+  const { versionId } = await makeApproved();
+  const envelope = await makeEvidence(versionId);
+  const later = new Date(Date.now() + 40 * 86_400_000);
+  const now = textOf(await checkEvidence(envelope, {}));
+  expect(now).toContain('had the status "approved"');
+  expect(now).not.toContain("has expired since");
+  expect(textOf(await checkEvidence(envelope, { now: later }))).toContain("The approval has expired since");
+
+  vi.useFakeTimers({ now: later, toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const text = textOf(await checkEvidence(await makeEvidence(versionId), {}));
+  expect(text).toContain('had the status "expired"');
+  expect(text).not.toContain('status "approved"');
+});

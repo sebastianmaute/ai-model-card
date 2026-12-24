@@ -50,7 +50,7 @@ async function lockActiveAdmins(tx: Tx, actor: Actor): Promise<string[]> {
     .from(users)
     .where(and(eq(users.role, "admin"), eq(users.isActive, true)))
     .orderBy(asc(users.id))
-    .for("update");
+    .for("no key update");
   const ids = rows.map((row) => row.id);
   if (!ids.includes(actor.id)) throw new PermissionDenied();
   return ids;
@@ -113,7 +113,7 @@ export async function updateUser(
   const change = parseInput(userChange, input);
   await db.transaction(async (tx) => {
     const admins = await lockActiveAdmins(tx, actor);
-    const [user] = await tx.select().from(users).where(eq(users.id, id)).for("update");
+    const [user] = await tx.select().from(users).where(eq(users.id, id)).for("no key update");
     if (!user) throw new NotFound();
     if (user.role === change.role && user.isActive === change.isActive) return;
 
@@ -174,7 +174,7 @@ export async function changeOwnPassword(
       .select({ failedChecks: users.failedPasswordChecks })
       .from(users)
       .where(eq(users.id, actor.id))
-      .for("update");
+      .for("no key update");
     const [account] = await tx
       .select({ hash: accounts.password })
       .from(accounts)

@@ -1,11 +1,11 @@
 import { asc, gt } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/db/client";
 import { historyEntries } from "@/db/schema";
-import { GENESIS_HASH, contentHash, findBreaks } from "@/domain/chain";
+import { GENESIS_HASH, contentHash, findBreaks, type ChainPosition } from "@/domain/chain";
 import { PermissionDenied } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
 import { differences, stateAfter, type VersionState } from "@/domain/version-state";
-import { checkAnchors, readAnchors } from "./anchors";
+import { checkAnchors, readAnchors, type AnchoredEntry } from "./anchors";
 import { contentOf } from "./history";
 import { listVersions, type VersionDetail } from "./registry";
 import { recordOf } from "./snapshot";
@@ -15,10 +15,27 @@ const BATCH_SIZE = 200;
 
 export type IntegrityReport = Readonly<{ entries: number; headHash: string; problems: readonly string[] }>;
 
-function compare(version: VersionDetail, expected: VersionState | undefined): string | null {
-  if (!expected) return `Version ${version.id} has no history.`;
+type Options = Readonly<{
+  batchSize?: number;
+  /** Fingerprints of the only certificates that timestamps may have. Empty if any may. */
+  timestampSigners?: readonly string[];
+  /** The newest entry from earlier output of a command, kept where nobody can change it. */
+  saved?: ChainPosition;
+}>;
+
+function compare(version: VersionDetail, expected: VersionState | undefined): string[] {
+  if (!expected) return [`Version ${version.id} has no history.`];
   const wrong = differences(recordOf(version), expected);
-  return wrong.length > 0 ? `Version ${version.id} does not match its history: ${wrong.join(", ")}.` : null;
+  const { violations } = expected;
+  return [
+    ...(wrong.length > 0 ? [`Version ${version.id} does not match its history: ${wrong.join(", ")}.`] : []),
+    ...(violations.length > 0 ? [`Version ${version.id} breaks the rules: ${violations.join("; ")}.`] : []),
+  ];
+}
+
+function compareSaved({ seq, hash }: ChainPosition, current: string | undefined): string[] {
+  if (current === undefined) return [`Entry ${seq} from the saved output is missing.`];
+  return current === hash ? [] : [`Entry ${seq} is not the one from the saved output.`];
 }
 
 async function checkVersions(
@@ -30,21 +47,25 @@ async function checkVersions(
   let afterId: string | null = null;
   for (;;) {
     const versions: VersionDetail[] = await listVersions(db, afterId, batchSize);
-    problems.push(...versions.flatMap((version) => compare(version, states.get(version.id)) ?? []));
+    problems.push(...versions.flatMap((version) => compare(version, states.get(version.id))));
     if (versions.length < batchSize) return problems;
     afterId = versions[versions.length - 1].id;
   }
 }
 
 /** Recalculates the whole chain, and compares every version and outside proof with it. */
-export async function verifyHistory(db: Db, batchSize = BATCH_SIZE): Promise<IntegrityReport> {
+export async function verifyHistory(
+  db: Db,
+  { batchSize = BATCH_SIZE, timestampSigners = [], saved }: Options = {},
+): Promise<IntegrityReport> {
   return db.transaction(
     async (tx) => {
       const states = new Map<string, VersionState>();
       const problems: string[] = [];
       const anchors = await readAnchors(tx);
-      const anchored = new Set(anchors.map((anchor) => anchor.seq));
-      const anchoredHashes = new Map<number, string>();
+      const wanted = new Set([...anchors.map((anchor) => anchor.seq), ...(saved ? [saved.seq] : [])]);
+      const found = new Map<number, AnchoredEntry>();
+      let newestTime = new Date(0);
       let position = { seq: 0, hash: GENESIS_HASH };
       let entries = 0;
       for (;;) {
@@ -57,7 +78,8 @@ export async function verifyHistory(db: Db, batchSize = BATCH_SIZE): Promise<Int
         const links = batch.map((entry) => ({ ...entry, contentHash: contentHash(contentOf(entry)) }));
         problems.push(...findBreaks(links, position));
         for (const entry of batch) {
-          if (anchored.has(entry.seq)) anchoredHashes.set(entry.seq, entry.hash);
+          if (entry.at > newestTime) newestTime = entry.at;
+          if (wanted.has(entry.seq)) found.set(entry.seq, { hash: entry.hash, newestTime });
           if (entry.versionId) {
             states.set(entry.versionId, stateAfter(states.get(entry.versionId), contentOf(entry)));
           }
@@ -66,7 +88,11 @@ export async function verifyHistory(db: Db, batchSize = BATCH_SIZE): Promise<Int
         position = links.at(-1) ?? position;
         if (batch.length < batchSize) break;
       }
-      problems.push(...(await checkVersions(tx, states, batchSize)), ...(await checkAnchors(anchors, anchoredHashes)));
+      problems.push(
+        ...(await checkVersions(tx, states, batchSize)),
+        ...(await checkAnchors(anchors, found, timestampSigners)),
+        ...(saved ? compareSaved(saved, found.get(saved.seq)?.hash) : []),
+      );
       return { entries, headHash: position.hash, problems };
     },
     // One unchanging view of the data, although others keep working.
@@ -74,7 +100,7 @@ export async function verifyHistory(db: Db, batchSize = BATCH_SIZE): Promise<Int
   );
 }
 
-export async function integrityReport(db: Db, actor: Actor): Promise<IntegrityReport> {
+export async function integrityReport(db: Db, actor: Actor, options: Options = {}): Promise<IntegrityReport> {
   if (actor.role !== "admin" && actor.role !== "approver") throw new PermissionDenied();
-  return verifyHistory(db);
+  return verifyHistory(db, options);
 }

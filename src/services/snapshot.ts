@@ -14,10 +14,11 @@ export function snapshotOf(version: VersionDetail): CardSnapshot {
   };
 }
 
-export const recordOf = (version: VersionDetail): VersionRecord & { snapshot: CardSnapshot } => ({
+export const recordOf = (version: VersionDetail): VersionRecord & Pick<VersionDetail, "status"> & { snapshot: CardSnapshot } => ({
   status: version.status,
   submitterId: version.submitterId,
   approverId: version.approverId,
+  approverName: version.approverName,
   approvedAt: version.approvedAt?.toISOString() ?? null,
   expiresOn: version.expiresOn,
   conditions: version.conditions,

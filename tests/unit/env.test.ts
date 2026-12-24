@@ -21,6 +21,7 @@ test("a complete environment is accepted", () =>
     ...valid,
     TRUSTED_PROXIES: [],
     TIMESTAMP_URL: "",
+    TIMESTAMP_CERTIFICATES: [],
     BLOCKCHAIN_ANCHORING: "off",
     EVIDENCE_KEY_FILE: "",
   }));
@@ -29,6 +30,7 @@ test.each([
   ["TIMESTAMP_URL", "timestamp.example.com"],
   ["TIMESTAMP_URL", "file:///c:/x"],
   ["BLOCKCHAIN_ANCHORING", "yes"],
+  ["TIMESTAMP_CERTIFICATES", "abcd"],
 ])("%s refuses %s", (name, value) => expect(messageFor({ ...valid, [name]: value })).toContain(name));
 
 test("environment rejects a short secret without showing it", () => {
@@ -55,3 +57,9 @@ test("trusted proxies are a list of addresses and ranges", () =>
 
 test.each(["proxy.internal", "10.0.0.0/33", "10.0.0.0/x"])("trusted proxy %s is refused", (value) =>
   expect(messageFor({ ...valid, TRUSTED_PROXIES: value })).toContain("TRUSTED_PROXIES"));
+
+test("fingerprints can be written with or without colons", () => {
+  const plain = "ab".repeat(32);
+  const colons = Array(32).fill("AB").join(":");
+  expect(parseEnv({ ...valid, TIMESTAMP_CERTIFICATES: `${plain}, ${colons}` }).TIMESTAMP_CERTIFICATES).toEqual([plain, plain]);
+});

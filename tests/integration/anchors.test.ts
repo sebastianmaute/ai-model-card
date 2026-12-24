@@ -4,6 +4,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { historyAnchors, historyEntries } from "@/db/schema";
 import { GENESIS_HASH, contentHash, linkHash } from "@/domain/chain";
+import { readTimestamp } from "@/anchors/rfc3161";
 import { PermissionDenied } from "@/domain/errors";
 import { anchorHead, listProofs, type AnchorSettings } from "@/services/anchors";
 import { contentOf } from "@/services/history";
@@ -46,7 +47,12 @@ test("timestamp is stored and readable, once per state", async () => {
 
   const proofs = await listProofs(db, await makeUser("admin"));
   expect(proofs).toEqual([
-    expect.objectContaining({ seq: 2, method: "rfc3161", state: "confirmed", detail: "Test Timestamp Service (Test CA)" }),
+    expect.objectContaining({
+      seq: 2,
+      method: "rfc3161",
+      state: "signerUnchecked",
+      detail: expect.stringMatching(/^Test Timestamp Service \(Test CA\), certificate [0-9a-f]{64}$/),
+    }),
   ]);
   expect(Math.abs(proofs[0].provenAt!.getTime() - Date.now())).toBeLessThan(60_000);
 
@@ -75,11 +81,11 @@ test("blockchain proof is completed later", async () => {
 
   calendar.confirm();
   await addHistory();
-  expect(await outcomes(settings)).toEqual(["opentimestamps added", "opentimestamps confirmed"]);
+  expect(await outcomes(settings)).toEqual(["opentimestamps added", "opentimestamps completed"]);
   // Newest first. The pending proof stays stored, but the completed one replaces it here.
   expect(await listProofs(db, viewer)).toMatchObject([
     { seq: 4, state: "pending" },
-    { seq: 2, state: "confirmed", detail: expect.stringContaining(`block ${BLOCK_HEIGHT}`) },
+    { seq: 2, state: "blockUnchecked", detail: expect.stringContaining(`block ${BLOCK_HEIGHT}`) },
   ]);
   expect(await db.select().from(historyAnchors)).toHaveLength(3);
 });
@@ -132,8 +138,10 @@ test("proofs can only be added, and only admins and approvers see them", async (
   await expect(listProofs(db, await makeUser("viewer"))).rejects.toThrow(PermissionDenied);
 });
 
-async function runCommand(settings: Record<string, string>): Promise<{ code: number; output: string }> {
-  const args = ["--import", "tsx", "scripts/anchor-history.ts"];
+type Output = { code: number; output: string };
+
+async function runScript(script: string, settings: Record<string, string>, ...parameters: string[]): Promise<Output> {
+  const args = ["--import", "tsx", script, ...parameters];
   const env = { ...process.env, TIMESTAMP_URL: "", BLOCKCHAIN_ANCHORING: "off", ...settings };
   try {
     const { stdout, stderr } = await promisify(execFile)(process.execPath, args, { env });
@@ -144,6 +152,8 @@ async function runCommand(settings: Record<string, string>): Promise<{ code: num
   }
 }
 
+const runCommand = (settings: Record<string, string>) => runScript("scripts/anchor-history.ts", settings);
+
 test("the command reports what it did", async () => {
   await addHistory();
   expect(await runCommand({})).toEqual({ code: 0, output: expect.stringContaining("No outside proofs are switched on") });
@@ -153,3 +163,60 @@ test("the command reports what it did", async () => {
   await addHistory();
   expect(await runCommand({ TIMESTAMP_URL: broken.url })).toMatchObject({ code: 1 });
 }, 30_000);
+
+const fingerprintOf = async ({ proof, hash }: { proof: string; hash: string }) =>
+  (await readTimestamp(Buffer.from(proof, "base64"), hash)).fingerprint;
+
+test("only timestamps with an expected certificate count as confirmed", async () => {
+  await addHistory();
+  const server = await startTimestampServer();
+  await anchorHead(db, { ...OFF, timestampUrl: server.url });
+  const [anchor] = await db.select().from(historyAnchors);
+  const expected = [await fingerprintOf(anchor)];
+  const admin = await makeUser("admin");
+  expect(await listProofs(db, admin, expected)).toMatchObject([{ state: "confirmed" }]);
+  expect((await verifyHistory(db, { timestampSigners: expected })).problems).toEqual([]);
+
+  // Someone else can make a service with the same name, but not with the same certificate.
+  const others = ["0".repeat(64)];
+  expect(await listProofs(db, admin, others)).toMatchObject([{ state: "unexpected" }]);
+  expect((await verifyHistory(db, { timestampSigners: others })).problems).toEqual([
+    "The proof of 127.0.0.1 for entry 2 was signed with an unexpected certificate.",
+  ]);
+  await addHistory();
+  const [result] = await anchorHead(db, { ...OFF, timestampUrl: server.url, timestampSigners: others });
+  expect(result).toMatchObject({ outcome: "failed", reason: expect.stringContaining(expected[0]) });
+  expect(await db.select().from(historyAnchors)).toHaveLength(1);
+});
+
+test("a proof that is older than what it proves is found", async () => {
+  await addHistory();
+  const past = new Date(Date.now() - 300 * 86_400_000);
+  const answer = await createTimestampService({ validFrom: new Date(past.getTime() - 86_400_000) });
+  const server = await startServer(async ({ body }) => ({ body: await answer(body, past) }));
+  await anchorHead(db, { ...OFF, timestampUrl: server.url });
+  expect((await verifyHistory(db)).problems).toEqual([
+    "Entries up to 2 are dated later than the proof of 127.0.0.1 that covers them.",
+  ]);
+});
+
+test("saved output of the commands finds removed entries and proofs", async () => {
+  await addHistory();
+  const server = await startTimestampServer();
+  const { output } = await runCommand({ TIMESTAMP_URL: server.url });
+  const [saved] = output.match(/\b2:[0-9a-f]{64}\b/) ?? [];
+  expect(saved).toBeTruthy();
+  expect(await runScript("scripts/verify-history.ts", {}, saved!)).toMatchObject({ code: 0 });
+  await ownerPool.query(`BEGIN; ALTER TABLE history_entries DISABLE TRIGGER USER; ALTER TABLE history_anchors DISABLE TRIGGER USER;
+    DELETE FROM history_anchors; DELETE FROM history_entries WHERE seq = 2;
+    ALTER TABLE history_entries ENABLE TRIGGER USER; ALTER TABLE history_anchors ENABLE TRIGGER USER; COMMIT`);
+  expect(await runScript("scripts/verify-history.ts", {})).toMatchObject({ code: 0 });
+  expect(await runScript("scripts/verify-history.ts", {}, saved!)).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("Entry 2 from the saved output is missing."),
+  });
+  expect(await runScript("scripts/verify-history.ts", {}, "nonsense")).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("Usage"),
+  });
+}, 40_000);
