@@ -15,7 +15,8 @@ export const SETTINGS_HISTORY_LIMIT = 100;
 export type AppSettings = SettingsSnapshot["settings"];
 /** The same settings in `.env`. Each one that is set there wins. */
 export type ServerSettings = Pick<Env, "TIMESTAMP_URL" | "TIMESTAMP_CERTIFICATES" | "EVIDENCE_CERTIFICATE_FILE">;
-export type SettingsHistoryRow = Readonly<{ id: string; at: Date; actorName: string | null; settings: AppSettings }>;
+/** `settings` is null if the entry is damaged. */
+export type SettingsHistoryRow = Readonly<{ id: string; at: Date; actorName: string | null; settings: AppSettings | null }>;
 
 export const NO_SETTINGS: AppSettings = { timestampUrl: null, trustedSigners: null, certificates: [] };
 
@@ -23,7 +24,7 @@ const isSettingsEntry = eq(historyEntries.action, "change_settings");
 
 const snapshotShape = z.object({
   settings: z.object({
-    timestampUrl: z.url().nullable(),
+    timestampUrl: z.url({ protocol: /^https?$/ }).nullable(),
     trustedSigners: z
       .array(z.object({ fingerprint: z.string(), signer: z.string(), issuer: z.string(), expires: z.iso.datetime() }))
       .nullable(),
@@ -121,5 +122,5 @@ export async function settingsHistory(db: Db, actor: Actor): Promise<SettingsHis
     .where(isSettingsEntry)
     .orderBy(desc(historyEntries.seq))
     .limit(SETTINGS_HISTORY_LIMIT);
-  return rows.map(({ snapshot, ...row }) => ({ ...row, settings: settingsOf(snapshot) }));
+  return rows.map(({ snapshot, ...row }) => ({ ...row, settings: readSettings(snapshot) }));
 }

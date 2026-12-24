@@ -5,6 +5,7 @@ import { GENESIS_HASH, contentHash, findBreaks, type ChainPosition } from "@/dom
 import { PermissionDenied } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
 import { differences, stateAfter, type VersionState } from "@/domain/version-state";
+import { describeCertificate } from "@/evidence/certificate";
 import { checkAnchors, readAnchors, type AnchoredEntry, type ExpectedSigners } from "./anchors";
 import { listHashes } from "./component-rows";
 import { findingDifferences, withEntry, type RecordedFindings } from "./finding-integrity";
@@ -56,12 +57,24 @@ function adminsAfter(admins: ReadonlySet<string>, { action, subjectUserId, snaps
   return new Set(role === "admin" && isActive ? [...others, subjectUserId] : others);
 }
 
+function isReadable(certificate: string): boolean {
+  try {
+    describeCertificate(certificate);
+    return true;
+  } catch {
+    // Node.js and the certificate library throw many kinds of errors for damaged data.
+    return false;
+  }
+}
+
 function settingsProblems(admins: ReadonlySet<string>, { action, actorId, seq, snapshot }: Entry): string[] {
   if (action !== "change_settings") return [];
+  const settings = readSettings(snapshot);
   const isByAdmin = actorId !== null && admins.has(actorId);
   return [
     ...(isByAdmin ? [] : [`Entry ${seq} changed the settings, but not by someone who was an admin at that time.`]),
-    ...(readSettings(snapshot) ? [] : [`Entry ${seq} contains settings that cannot be read.`]),
+    ...(settings ? [] : [`Entry ${seq} contains settings that cannot be read.`]),
+    ...(settings?.certificates.every(isReadable) === false ? [`Entry ${seq} contains a certificate that cannot be read.`] : []),
   ];
 }
 

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { TrustedSigner } from "@/db/schema";
 import { describeCertificate } from "@/evidence/certificate";
@@ -82,6 +83,31 @@ function signersText(signers: AppSettings["trustedSigners"]): string {
   return signers.map(({ signer, fingerprint }) => `${signer} (${fingerprint})`).join(", ") || "None";
 }
 
+/** Without this, damaged settings would look as if nobody had ever chosen any. */
+export function DamagedSettings({ changes: [newest] }: { changes: readonly SettingsHistoryRow[] }) {
+  if (newest?.settings !== null) return null;
+  return (
+    <Alert variant="destructive">
+      <AlertDescription>
+        The settings saved in the app are damaged, so the app uses none of them. Someone may have changed the database
+        directly: look at the Integrity page. As soon as an admin saves a setting here, it replaces the damaged ones, and
+        the others have to be chosen again.
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function SettingsCells({ settings }: Pick<SettingsHistoryRow, "settings">) {
+  if (settings === null) return <TableCell colSpan={3}>Damaged</TableCell>;
+  return (
+    <>
+      <TableCell className="wrap-anywhere whitespace-normal">{settings.timestampUrl ?? "None"}</TableCell>
+      <TableCell className="wrap-anywhere whitespace-normal">{signersText(settings.trustedSigners)}</TableCell>
+      <TableCell className="wrap-anywhere whitespace-normal">{certificateText(settings.certificates)}</TableCell>
+    </>
+  );
+}
+
 export function SettingsChanges({ changes }: { changes: readonly SettingsHistoryRow[] }) {
   if (changes.length === 0) return <p>Nothing has been changed in the app yet.</p>;
   return (
@@ -104,9 +130,7 @@ export function SettingsChanges({ changes }: { changes: readonly SettingsHistory
             <TableRow key={id}>
               <TableCell>{formatDateTime(at)}</TableCell>
               <TableCell>{actorName ?? "Unknown"}</TableCell>
-              <TableCell className="wrap-anywhere whitespace-normal">{settings.timestampUrl ?? "None"}</TableCell>
-              <TableCell className="wrap-anywhere whitespace-normal">{signersText(settings.trustedSigners)}</TableCell>
-              <TableCell className="wrap-anywhere whitespace-normal">{certificateText(settings.certificates)}</TableCell>
+              <SettingsCells settings={settings} />
             </TableRow>
           ))}
         </TableBody>

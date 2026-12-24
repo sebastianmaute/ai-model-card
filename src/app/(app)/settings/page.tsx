@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { CertificateUpload, RemoveCertificateButton, RequestForm } from "@/components/certificate-form";
 import { ProviderForm, StopTrustingButton, SwitchOffButton, TrustStoredButton } from "@/components/provider-form";
-import { SettingsChanges, SignersTable, TrustedCertificates } from "@/components/settings-tables";
+import { DamagedSettings, SettingsChanges, SignersTable, TrustedCertificates } from "@/components/settings-tables";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { getDb } from "@/db/client";
 import type { TrustedSigner } from "@/db/schema";
@@ -125,6 +125,7 @@ export default async function SettingsPage() {
         <h1 className="text-2xl font-semibold">Settings</h1>
         <p>Values in the .env file of the server win over the ones here. Every change is kept in the history.</p>
       </div>
+      <DamagedSettings changes={changes} />
       <Provider inForce={inForce} stored={stored} others={others} />
       <Certificate overview={overview} isOnServer={inForce.certificates.isFromServer} hasStored={stored.certificates.length > 0} />
       <section aria-labelledby="changes" className="flex flex-col gap-4">

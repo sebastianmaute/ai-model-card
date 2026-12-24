@@ -7,6 +7,7 @@ import { record } from "@/services/history";
 import { verifyHistory } from "@/services/integrity";
 import { NO_SETTINGS, SETTINGS_HISTORY_LIMIT, changeSettings, settingsHistory, storedSettings } from "@/services/settings";
 import { updateUser } from "@/services/users";
+import { createCa } from "../certificate-authority";
 import { db, failureCode, makeAdmin, makeDraft, makeUser, ownerPool } from "./helpers";
 
 const URL = "http://timestamp.example.test";
@@ -36,7 +37,7 @@ test("the newest change counts, and the history begins with it", async () => {
   await setUrl(admin, URL);
   await setUrl(admin, null);
   expect(await storedSettings(db)).toEqual(NO_SETTINGS);
-  expect((await settingsHistory(db, admin)).map(({ settings }) => settings.timestampUrl)).toEqual([null, URL]);
+  expect((await settingsHistory(db, admin)).map(({ settings }) => settings?.timestampUrl)).toEqual([null, URL]);
 });
 
 test("changing a stored setting directly is noticed", async () => {
@@ -120,16 +121,26 @@ test.each([
   ["nothing", null],
   ["another shape", { settings: { timestampUrl: 5 } }],
   ["no address", { settings: { ...NO_SETTINGS, timestampUrl: "x" } }],
+  ["an address of another kind", { settings: { ...NO_SETTINGS, timestampUrl: "ftp://timestamp.example.test" } }],
   ["no date", { settings: { ...NO_SETTINGS, trustedSigners: [{ fingerprint: "a", signer: "b", issuer: "c", expires: "d" }] } }],
 ])("settings that someone damaged are reported, and trust nobody: %s", async (_name, snapshot) => {
   const admin = await makeAdmin();
   await db.transaction((tx) => record(tx, { action: "change_settings", actorId: admin.id, snapshot: snapshot as never }));
   const nobody = { timestampUrl: null, trustedSigners: [], certificates: [] };
   expect(await storedSettings(db)).toEqual(nobody);
-  expect(await settingsHistory(db, admin)).toMatchObject([{ settings: nobody }]);
+  expect(await settingsHistory(db, admin)).toMatchObject([{ settings: null }]);
   expect((await verifyHistory(db)).problems).toEqual(["Entry 2 contains settings that cannot be read."]);
   await setUrl(admin, URL);
   expect((await storedSettings(db)).timestampUrl).toBe(URL);
+});
+
+test("a certificate that nobody can read is reported, although the entry itself fits", async () => {
+  const admin = await makeAdmin();
+  const { pem } = await createCa();
+  await changeSettings(db, admin, (current) => ({ ...current, certificates: [pem] }));
+  expect((await verifyHistory(db)).problems).toEqual([]);
+  await changeSettings(db, admin, (current) => ({ ...current, certificates: [pem, "nonsense"] }));
+  expect((await verifyHistory(db)).problems).toEqual(["Entry 3 contains a certificate that cannot be read."]);
 });
 
 test("only the latest changes are listed", async () => {
@@ -137,5 +148,5 @@ test("only the latest changes are listed", async () => {
   for (let number = 0; number <= SETTINGS_HISTORY_LIMIT; number += 1) await setUrl(admin, `${URL}/${number}`);
   const rows = await settingsHistory(db, admin);
   expect(rows).toHaveLength(SETTINGS_HISTORY_LIMIT);
-  expect(rows[0].settings.timestampUrl).toBe(`${URL}/${SETTINGS_HISTORY_LIMIT}`);
+  expect(rows[0].settings?.timestampUrl).toBe(`${URL}/${SETTINGS_HISTORY_LIMIT}`);
 });
