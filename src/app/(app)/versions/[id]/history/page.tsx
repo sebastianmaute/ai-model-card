@@ -20,10 +20,11 @@ function FoundVulnerabilities({ serious }: CheckSnapshot) {
         {serious.length} {serious.length === 1 ? "finding" : "findings"}
       </summary>
       <ul className="mt-2 flex flex-col gap-1 rounded-md bg-muted p-3 text-sm wrap-anywhere">
-        {serious.map(({ findingId, vulnerabilityId, component, severity, isExploited }) => (
+        {serious.map(({ findingId, vulnerabilityId, component, severity, isExploited, isMalicious }) => (
           <li key={findingId}>
             {vulnerabilityId} in {component}: severity {SEVERITY_LABELS[severity]}
             {isExploited && ", exploited"}
+            {isMalicious && ", malicious"}
           </li>
         ))}
       </ul>

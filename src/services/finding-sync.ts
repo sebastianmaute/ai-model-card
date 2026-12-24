@@ -43,11 +43,14 @@ function advisoryFor(row: StoredFinding, advisories: readonly Advisory[]): Advis
   );
 }
 
-const describe = (row: Pick<StoredFinding, "vulnerabilityId" | "componentName" | "componentVersion" | "severity" | "isExploited">) => ({
+type Described = "vulnerabilityId" | "componentName" | "componentVersion" | "severity" | "isExploited" | "isMalicious";
+
+const describe = (row: Pick<StoredFinding, Described>): Omit<SeriousFinding, "findingId"> => ({
   vulnerabilityId: row.vulnerabilityId ?? "",
   component: `${row.componentName} ${row.componentVersion}`,
   severity: row.severity,
   isExploited: row.isExploited,
+  ...(row.isMalicious && { isMalicious: true }),
 });
 
 /** Writes a finding if anything about it is different. */

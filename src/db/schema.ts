@@ -60,6 +60,8 @@ export type CheckSnapshot = Readonly<{
     component: string;
     severity: Severity;
     isExploited: boolean;
+    /** Only if it is, so that older snapshots stay the same. */
+    isMalicious?: true;
   }>[];
 }>;
 /** Answers to findings, or decisions about them, exactly as they are stored. */
