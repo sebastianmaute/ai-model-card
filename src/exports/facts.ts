@@ -1,6 +1,7 @@
 import { ORIGIN_LABELS, RISK_LABELS, STATUS_LABELS } from "@/lib/labels";
 import { detailRows } from "@/lib/detail-rows";
 import type { ExportData } from "./data";
+import { noticesOf } from "./findings";
 
 type Fact = readonly [label: string, value: string];
 
@@ -20,6 +21,17 @@ export function factsOfExport(data: ExportData): Fact[] {
     ["Exported on", data.exportedOn],
   ];
   return facts.filter((fact): fact is Fact => fact[1] !== null);
+}
+
+/** The lines about components and vulnerabilities in readable exports. */
+export function vulnerabilityFacts(data: ExportData): Fact[] {
+  const { checkedAt } = data.vulnerabilities;
+  const notices = noticesOf(data);
+  return [
+    ["Components", String(data.components.length)],
+    ...(checkedAt ? [["Last vulnerability check", checkedAt.toISOString()] as const] : []),
+    ...(notices.length > 0 ? [["Vulnerabilities", notices.join("; ")] as const] : []),
+  ];
 }
 
 export function warningOf(data: ExportData): string | null {

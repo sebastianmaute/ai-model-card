@@ -6,10 +6,10 @@ import { expect, test } from "vitest";
 import { emptyCard } from "@/domain/card";
 import { emptyDetails } from "@/domain/details";
 import { toCycloneDx } from "@/exports/cyclonedx";
-import { exportData } from "@/exports/data";
 import { toSpdx } from "@/exports/spdx";
 import type { VersionDetail } from "@/services/registry";
-import { sampleVersion } from "./export-samples";
+import { componentKey, type Component } from "@/domain/vulnerabilities/component";
+import { COMPONENT, answered, dataOf, sampleFinding, sampleVersion, vulnerabilityData } from "./export-samples";
 
 const NOW = new Date("2027-02-01T12:00:00Z");
 const readSchema = (name: string) => JSON.parse(readFileSync(`tests/schemas/${name}.json`, "utf8"));
@@ -44,7 +44,7 @@ const samples: [string, VersionDetail, string][] = [
 ];
 
 test.each(samples)("both exports are valid: %s", (_name, version, today) => {
-  const data = exportData(version, today, NOW);
+  const data = dataOf(version, today, NOW);
   const cyclonedx = checkCycloneDx(JSON.parse(toCycloneDx(data)));
   expect(checkCycloneDx.errors ?? []).toEqual([]);
   expect(cyclonedx).toBe(true);
@@ -54,7 +54,7 @@ test.each(samples)("both exports are valid: %s", (_name, version, today) => {
 });
 
 test("exports contain the details", () => {
-  const data = exportData(full, "2027-02-01", NOW);
+  const data = dataOf(full, "2027-02-01", NOW);
   for (const text of [toCycloneDx(data), toSpdx(data)])
     for (const part of [
       "Mail sorter",
@@ -78,7 +78,7 @@ test("exports contain the details", () => {
 });
 
 test("an expired version is not called approved", () => {
-  const data = exportData(full, "2028-02-01", NOW);
+  const data = dataOf(full, "2028-02-01", NOW);
   const status = JSON.parse(toCycloneDx(data)).metadata.component.properties.find(
     (property: { name: string }) => property.name === "model-card-registry:status",
   );
@@ -87,7 +87,7 @@ test("an expired version is not called approved", () => {
 });
 
 const conformance = (version: VersionDetail) =>
-  JSON.parse(toSpdx(exportData(version, "2027-02-01", NOW)))["@graph"].find(
+  JSON.parse(toSpdx(dataOf(version, "2027-02-01", NOW)))["@graph"].find(
     (element: { type: string }) => element.type === "SpdxDocument",
   ).profileConformance;
 
@@ -99,7 +99,7 @@ test("conformity with the AI profile is only claimed when its required fields ar
 });
 
 test("SPDX elements are unique and every reference exists", () => {
-  const graph: Record<string, unknown>[] = JSON.parse(toSpdx(exportData(full, "2027-02-01", NOW)))["@graph"];
+  const graph: Record<string, unknown>[] = JSON.parse(toSpdx(dataOf(full, "2027-02-01", NOW)))["@graph"];
   const ids = graph.map((element) => element.spdxId ?? element["@id"]);
   expect(new Set(ids).size).toBe(ids.length);
   const references = graph.flatMap((element) =>
@@ -110,4 +110,103 @@ test("SPDX elements are unique and every reference exists", () => {
   for (const reference of references)
     if (!reference.startsWith("https://spdx.org/") && !reference.startsWith("expandedlicensing_"))
       expect(ids).toContain(reference);
+});
+
+const openssl: Component = {
+  ...COMPONENT,
+  type: "deb",
+  name: "libssl3",
+  version: "3.0.11-1~deb12u2",
+  release: "debian-12",
+  sourceName: "openssl",
+  sourceVersion: "3.0.11-1~deb12u2",
+};
+const many = Array.from({ length: 5_000 }, (_, i) => ({ ...COMPONENT, name: `package-${i}` }));
+const manual = sampleFinding({
+  id: "5d1e7a10-0c55-4f0e-9d7c-222222222222",
+  kind: "manual",
+  componentKey: null,
+  componentName: null,
+  componentVersion: null,
+  vulnerabilityId: null,
+  aliases: [],
+  fixedIn: [],
+  url: "",
+  source: null,
+  title: "Repeats secrets",
+  description: "If asked twice",
+  reporterName: "Vera",
+});
+const about = (components: readonly Component[], ...findings: ReturnType<typeof sampleFinding>[]) =>
+  dataOf(full, "2027-02-01", NOW, vulnerabilityData(components, findings, NOW));
+
+const lists: [string, ReturnType<typeof about>][] = [
+  ["list without findings", about([COMPONENT, openssl])],
+  ["component without version, and of an odd kind", about([{ ...COMPONENT, version: "" }, { ...COMPONENT, type: "x y", name: "a/b" }])],
+  ["unanswered", about([COMPONENT], sampleFinding({ severity: "unknown", isExploited: true, isMalicious: true }))],
+  ["affected", about([COMPONENT], sampleFinding(answered("affected")))],
+  ["not affected", about([COMPONENT], sampleFinding(answered("not_affected")))],
+  ["fixed", about([COMPONENT], sampleFinding(answered("fixed")))],
+  ["added by hand", about([], manual)],
+  ["5,000 components", about(many)],
+];
+
+test.each(lists)("both exports with components are valid: %s", (_name, data) => {
+  checkCycloneDx(JSON.parse(toCycloneDx(data)));
+  expect(checkCycloneDx.errors?.slice(0, 5) ?? []).toEqual([]);
+  checkSpdx(JSON.parse(toSpdx(data)));
+  expect(checkSpdx.errors?.slice(0, 5) ?? []).toEqual([]);
+}, 60_000);
+
+test("CycloneDX connects the model, its components and their vulnerabilities", () => {
+  const bom = JSON.parse(toCycloneDx(about([COMPONENT, openssl], sampleFinding(answered("affected")), manual)));
+  expect(bom.components).toEqual([
+    { type: "library", "bom-ref": componentKey(COMPONENT), name: "torch", version: "2.5.0", purl: "pkg:pypi/torch@2.5.0" },
+    expect.objectContaining({ name: "libssl3", purl: expect.stringMatching(/^pkg:deb\/debian\/libssl3@.*distro=debian-12/) }),
+  ]);
+  const model = bom.metadata.component["bom-ref"];
+  expect(bom.dependencies).toEqual([{ ref: model, dependsOn: [componentKey(COMPONENT), componentKey(openssl)] }]);
+  const [known, own] = bom.vulnerabilities;
+  expect(known).toMatchObject({
+    id: "CVE-2026-1001",
+    source: { name: "OSV", url: "https://osv.dev/vulnerability/GHSA-abcd-efgh" },
+    ratings: [{ severity: "high" }],
+    description: "Runs code from files",
+    recommendation: "Fixed in 2.6.0",
+    affects: [{ ref: componentKey(COMPONENT) }],
+    analysis: { state: "exploitable", detail: "Only our own files are loaded" },
+  });
+  expect(own).toMatchObject({ description: "Repeats secrets", detail: "If asked twice", affects: [{ ref: model }], analysis: { state: "in_triage" } });
+});
+
+test("only valid answers appear as such in CycloneDX", () => {
+  const stateFor = (over: Parameters<typeof sampleFinding>[0]) =>
+    JSON.parse(toCycloneDx(about([COMPONENT], sampleFinding(over)))).vulnerabilities?.[0].analysis;
+  expect(stateFor(answered("not_affected"))).toEqual({ state: "not_affected", detail: "Only our own files are loaded" });
+  expect(stateFor(answered("fixed"))).toMatchObject({ state: "resolved" });
+  for (const answer of ["not_affected", "fixed"] as const) {
+    const { state, detail } = stateFor(answered(answer, "waiting"));
+    expect(state).toBe("in_triage");
+    expect(detail).toContain("has not been confirmed yet");
+  }
+  // Refused.
+  expect(stateFor(answered("fixed", "open"))).toEqual({ state: "in_triage" });
+  expect(stateFor({ state: { status: "gone", needsAnswer: false, hasChanged: false, latestAnswerId: null } })).toBeUndefined();
+});
+
+test("CycloneDX says whether the vulnerabilities were checked", () => {
+  const noticeIn = (data: ReturnType<typeof about>) =>
+    JSON.parse(toCycloneDx(data)).metadata.component.properties.find(
+      ({ name }: { name: string }) => name === "model-card-registry:vulnerabilities",
+    ).value;
+  expect(noticeIn(about([]))).toBe("No components listed, so vulnerabilities are not checked");
+  expect(noticeIn(about([COMPONENT]))).toContain("No known vulnerabilities according to OSV");
+});
+
+test("SPDX lists the components as dependencies", () => {
+  const graph: Record<string, unknown>[] = JSON.parse(toSpdx(about([COMPONENT, openssl], sampleFinding())))["@graph"];
+  const dependsOn = graph.find(({ relationshipType }) => relationshipType === "dependsOn")!;
+  const names = (dependsOn.to as string[]).map((id) => graph.find(({ spdxId }) => spdxId === id)?.name);
+  expect(names).toEqual(["torch", "libssl3"]);
+  expect(graph).toContainEqual(expect.objectContaining({ name: "torch", software_packageUrl: "pkg:pypi/torch@2.5.0" }));
 });

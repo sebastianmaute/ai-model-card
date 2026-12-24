@@ -16,13 +16,16 @@ import { fingerprintOf, signStatement } from "@/evidence/signing";
 import { anchorHead } from "@/services/anchors";
 import { createEvidence } from "@/services/evidence";
 import { getVersion, saveCard } from "@/services/registry";
-import { retire } from "@/services/workflow";
+import { approve, retire } from "@/services/workflow";
 import { createCa } from "../certificate-authority";
 import { startServer } from "../local-server";
 import { startCalendar } from "../test-calendar";
 import { createTimestampService } from "../timestamp-service";
 import { makeAccount, sessionFor } from "./auth-helpers";
-import { FULL_CARD, db, makeApproved, makeDraft, makeUser, ownerPool } from "./helpers";
+import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
+import { listFindings } from "@/services/finding-queries";
+import { findingsOf, makeListed, python, startOsv } from "./finding-helpers";
+import { FULL_CARD, db, makeApproved, makeDraft, makeUser, ownerPool, submitDraft } from "./helpers";
 
 const request = vi.hoisted(() => ({ headers: new Headers() }));
 vi.mock("next/headers", () => ({ headers: async () => request.headers }));
@@ -331,4 +334,63 @@ test("an expired approval is not called approved", async () => {
   const text = textOf(await checkEvidence(await makeEvidence(versionId), {}));
   expect(text).toContain('had the status "expired"');
   expect(text).not.toContain('status "approved"');
+});
+
+/** An approved version with two components and one open finding. */
+async function approvedWithComponents(): Promise<string> {
+  const { owner, versionId } = await makeListed(python("torch"), python("numpy"));
+  await (await startOsv({ torch: ["CVE-1"] })).check();
+  await submitDraft(owner, versionId);
+  const { revision } = await getVersion(db, versionId);
+  await approve(db, await makeUser("approver"), versionId, {
+    expiresOn: "2999-12-31",
+    conditions: null,
+    today: "2027-01-01",
+    expectedRevision: revision,
+    seenFindings: findingsMark(await listFindings(db, versionId)),
+  });
+  return versionId;
+}
+
+test("a package with components passes and names the open findings", async () => {
+  const versionId = await approvedWithComponents();
+  expect(await findingsOf(versionId)).toHaveLength(1);
+  const envelope = await makeEvidence(versionId);
+  expect(payloadOf(envelope).predicate.components).toContainEqual(python("torch"));
+  const findings = await checkEvidence(envelope, { fingerprint });
+  expect(failed(findings)).toEqual([]);
+  expect(textOf(findings)).toContain("The list of 2 components is the approved one.");
+  expect(textOf(findings)).toContain("When it was approved, 1 serious finding had no valid answer.");
+});
+
+test("any change to the components is found, even if it is signed again", async () => {
+  const envelope = await makeEvidence(await approvedWithComponents());
+  const changes: [string, (statement: Statement) => void][] = [
+    ["changed", ({ predicate }) => (predicate.components[0].version = "9.9")],
+    ["internal mark", ({ predicate }) => (predicate.components[0].isInternal = true)],
+    ["added", ({ predicate }) => predicate.components.push(python("scipy"))],
+    ["removed", ({ predicate }) => predicate.components.pop()],
+    ["empty", ({ predicate }) => (predicate.components = [])],
+    ["left out", ({ predicate }) => delete predicate.components],
+  ];
+  for (const [name, change] of changes) {
+    const text = failed(await checkEvidence(resign(envelope, change), {})).join();
+    expect(text, name).toContain("component");
+  }
+  const without = await makeEvidence((await makeApproved()).versionId);
+  const invented = resign(without, ({ predicate }) => (predicate.components = [python("torch")]));
+  expect(failed(await checkEvidence(invented, {})).join()).toContain("component");
+});
+
+test("no package if the stored components were changed", async () => {
+  const versionId = await approvedWithComponents();
+  await ownerPool.query("UPDATE version_components SET version = '9.9' WHERE name = 'torch'");
+  await expect(makeEvidence(versionId)).rejects.toThrow("component");
+});
+
+test("a package from before component lists still passes", async () => {
+  const sample = JSON.parse(readFileSync("tests/samples/evidence-before-components.json", "utf8"));
+  const findings = await checkEvidence(sample, {});
+  expect(failed(findings)).toEqual([]);
+  expect(textOf(findings)).toContain("lists no components");
 });

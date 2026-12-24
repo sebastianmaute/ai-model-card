@@ -4,6 +4,7 @@ import { ValidationFailed } from "@/domain/errors";
 import { componentKey, componentListHash, type Component } from "@/domain/vulnerabilities/component";
 import { previewOf } from "@/sbom/preview";
 import { componentByHand } from "@/sbom/by-hand";
+import { addressOf } from "@/sbom/package-url";
 import { readSbom } from "@/sbom/read";
 
 const sample = (name: string): Uint8Array => readFileSync(`tests/samples/sbom/${name}.json`);
@@ -296,3 +297,20 @@ describe("by hand", () => {
     expect(refusals("pypi", "a".repeat(301), "1")).toEqual(["name"]);
   });
 });
+
+test.each<Partial<Component>>([
+  { name: "torch" },
+  { type: "npm", name: "@angular/core", version: "17.0.0" },
+  { type: "npm", name: "left-pad", version: "1.3.0" },
+  { type: "maven", name: "org.apache.logging.log4j:log4j-core", version: "2.14.1" },
+  { type: "golang", name: "github.com/gin-gonic/gin", version: "v1.9.0" },
+  { type: "composer", name: "symfony/http-kernel", version: "v6.0.0" },
+  { type: "cargo", name: "serde", version: "1.0.0+x y" },
+  { type: "deb", name: "libssl3", version: "1:3.0.11-1~deb12u2", release: "debian-12", sourceName: "openssl", sourceVersion: "3.0.11" },
+  { type: "apk", name: "musl", version: "1.2.4-r2", release: "alpine-3.18", sourceName: "musl", sourceVersion: "1.2.4-r2" },
+])("the exported address leads to the same component: %j", (over) => {
+  const original = component(over);
+  expect(one(addressOf(original)!, undefined, { name: original.name })).toEqual(original);
+});
+
+test("a kind that cannot have an address gets none", () => expect(addressOf(component({ type: "x y" }))).toBeNull());

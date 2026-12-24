@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { parseDatasets } from "@/domain/details";
+import { componentKey } from "@/domain/vulnerabilities/component";
+import type { Answer, FindingStatus } from "@/domain/vulnerabilities/finding";
+import { ANSWER_LABELS } from "@/lib/labels";
+import { addressOf } from "@/sbom/package-url";
+import type { FindingDetail } from "@/services/finding-queries";
 import type { ExportData } from "./data";
+import { currentFindings, noticesOf } from "./findings";
 import { isSpdxExpression } from "./license";
 
 type Property = Readonly<{ name: string; value: string }>;
@@ -37,7 +43,7 @@ function modelCard({ card, details }: ExportData) {
   };
 }
 
-function component(data: ExportData) {
+function modelComponent(data: ExportData) {
   const { details } = data;
   const license = isSpdxExpression(details.license)
     ? { expression: details.license }
@@ -66,19 +72,78 @@ function component(data: ExportData) {
       origin: data.origin,
       logLocation: details.logLocation,
       logRetentionMonths: details.logRetentionMonths,
+      // An empty list of vulnerabilities alone would look like good news.
+      vulnerabilities: noticesOf(data).join("; "),
     }),
   };
 }
 
+const packagesOf = ({ components }: ExportData) =>
+  components.map((component) => {
+    const address = addressOf(component);
+    return {
+      type: "library",
+      "bom-ref": componentKey(component),
+      name: component.name,
+      ...(component.version && { version: component.version }),
+      ...(address && { purl: address }),
+    };
+  });
+
+const STATES: Readonly<Record<Answer, string>> = {
+  affected: "exploitable",
+  not_affected: "not_affected",
+  fixed: "resolved",
+};
+const isAnswer = (status: FindingStatus): status is Answer => Object.hasOwn(STATES, status);
+
+/** Only valid answers count. Others must not look like an all-clear to a program that reads this. */
+function analysisOf({ state, answer }: FindingDetail) {
+  if (isAnswer(state.status)) return { state: STATES[state.status], ...(answer?.reason && { detail: answer.reason }) };
+  if (state.status !== "waiting" || !answer) return { state: "in_triage" };
+  return {
+    state: "in_triage",
+    detail: `The answer "${ANSWER_LABELS[answer.answer]}" has not been confirmed yet: ${answer.reason}`,
+  };
+}
+
+const vulnerabilitiesOf = (data: ExportData) =>
+  currentFindings(data).map((finding) => ({
+    "bom-ref": finding.id,
+    ...(finding.vulnerabilityId && { id: finding.vulnerabilityId }),
+    ...((finding.source || finding.url) && {
+      source: { ...(finding.source && { name: finding.source }), ...(finding.url && { url: finding.url }) },
+    }),
+    ...(finding.aliases.length > 0 && { references: finding.aliases.map((id) => ({ id, source: {} })) }),
+    ratings: [{ severity: finding.severity }],
+    description: finding.title,
+    ...(finding.description && { detail: finding.description }),
+    ...(finding.fixedIn.length > 0 && { recommendation: `Fixed in ${finding.fixedIn.join(", ")}` }),
+    analysis: analysisOf(finding),
+    affects: [{ ref: finding.componentKey ?? data.id }],
+    properties: properties({
+      exploited: finding.isExploited ? "true" : null,
+      maliciousPackage: finding.isMalicious ? "true" : null,
+      changedSinceAnswer: finding.state.hasChanged ? "true" : null,
+    }),
+  }));
+
 /** A CycloneDX 1.6 bill of materials that describes one model version. */
 export function toCycloneDx(data: ExportData): string {
+  const components = packagesOf(data);
+  const vulnerabilities = vulnerabilitiesOf(data);
   const bom = {
     $schema: "http://cyclonedx.org/schema/bom-1.6.schema.json",
     bomFormat: "CycloneDX",
     specVersion: "1.6",
     serialNumber: `urn:uuid:${randomUUID()}`,
     version: 1,
-    metadata: { timestamp: data.exportedAt, component: component(data) },
+    metadata: { timestamp: data.exportedAt, component: modelComponent(data) },
+    ...(components.length > 0 && {
+      components,
+      dependencies: [{ ref: data.id, dependsOn: components.map((component) => component["bom-ref"]) }],
+    }),
+    ...(vulnerabilities.length > 0 && { vulnerabilities }),
   };
   return JSON.stringify(bom, null, 2);
 }

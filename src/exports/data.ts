@@ -1,7 +1,17 @@
 import type { Card } from "@/domain/card";
 import type { Details } from "@/domain/details";
 import { effectiveStatus, type Origin, type Risk, type Status } from "@/domain/lifecycle";
+import type { Component } from "@/domain/vulnerabilities/component";
+import type { VulnerabilitySummary } from "@/domain/vulnerabilities/summary";
+import type { FindingDetail } from "@/services/finding-queries";
 import type { VersionDetail } from "@/services/registry";
+
+/** What is known about the software that a version runs with. */
+export type VulnerabilityData = Readonly<{
+  components: readonly Component[];
+  findings: readonly FindingDetail[];
+  vulnerabilities: VulnerabilitySummary;
+}>;
 
 /** Everything an export shows. Dates are text: `YYYY-MM-DD`, or ISO with a time. */
 export type ExportData = Readonly<{
@@ -23,9 +33,15 @@ export type ExportData = Readonly<{
   exportedAt: string;
   card: Card;
   details: Details;
-}>;
+}> &
+  VulnerabilityData;
 
-export function exportData(version: VersionDetail, today: string, now = new Date()): ExportData {
+export function exportData(
+  version: VersionDetail,
+  today: string,
+  { components, findings, vulnerabilities }: VulnerabilityData,
+  now = new Date(),
+): ExportData {
   return {
     id: version.id,
     modelId: version.model.id,
@@ -45,5 +61,8 @@ export function exportData(version: VersionDetail, today: string, now = new Date
     exportedAt: now.toISOString(),
     card: version.card,
     details: version.details,
+    components,
+    findings,
+    vulnerabilities,
   };
 }

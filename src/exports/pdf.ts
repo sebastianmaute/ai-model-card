@@ -3,7 +3,8 @@ import { buffer } from "node:stream/consumers";
 import PDFDocument from "pdfkit";
 import { SECTIONS } from "@/domain/card";
 import type { ExportData } from "./data";
-import { factsOfExport, warningOf } from "./facts";
+import { factsOfExport, vulnerabilityFacts, warningOf } from "./facts";
+import { linesOf, seriousFindings } from "./findings";
 
 const FONT = join(process.cwd(), "assets", "DejaVuSans.ttf");
 
@@ -32,11 +33,14 @@ export async function toPdf(data: ExportData): Promise<Buffer> {
   const warning = warningOf(data);
   if (warning) pdf.moveDown(0.5).fontSize(12).text(warning, { underline: true });
   pdf.moveDown(0.5).fontSize(10);
-  for (const [label, value] of factsOfExport(data)) pdf.text(printable(`${label}: ${value}`));
+  for (const [label, value] of [...factsOfExport(data), ...vulnerabilityFacts(data)]) pdf.text(printable(`${label}: ${value}`));
   for (const { key, title: heading } of SECTIONS) {
     pdf.moveDown().fontSize(13).text(heading);
     pdf.moveDown(0.25).fontSize(10).text(printable(data.card[key]) || "Not filled in.");
   }
+  const findings = seriousFindings(data);
+  if (findings.length > 0) pdf.moveDown().fontSize(13).text("Serious findings").fontSize(10);
+  for (const finding of findings) pdf.moveDown(0.25).text(printable(linesOf(finding).join("\n")));
   pdf.end();
   return finished;
 }

@@ -15,6 +15,7 @@ import { PREDICATE_TYPE, STATEMENT_TYPE, type Envelope, type Signature, type Sta
 import { publicKeyPem, signStatement } from "@/evidence/signing";
 import { logError } from "@/lib/action-result";
 import { readAnchors } from "./anchors";
+import { listComponents } from "./component-rows";
 import { contentOf, record } from "./history";
 import { getVersion, type VersionDetail } from "./registry";
 import { recordOf } from "./snapshot";
@@ -77,6 +78,15 @@ async function readPeople(db: DbOrTx, version: VersionDetail, entries: Entries):
   return db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, known)).orderBy(asc(users.id));
 }
 
+async function readComponents(db: DbOrTx, versionId: string): Promise<Pick<Predicate, "components">> {
+  const list = await listComponents(db, versionId);
+  if (list.length === 0) return {};
+  const components = list.map(({ type, name, version, release, sourceName, sourceVersion, isInternal }) => {
+    return { type, name, version, release, sourceName, sourceVersion, isInternal };
+  });
+  return { components };
+}
+
 async function collect(db: Db, versionId: string, publicKey: string): Promise<Statement> {
   return db.transaction(
     async (tx) => {
@@ -96,6 +106,7 @@ async function collect(db: Db, versionId: string, publicKey: string): Promise<St
           issuedAt: new Date().toISOString(),
           publicKey,
           version: { id: version.id, ...stored },
+          ...(await readComponents(tx, version.id)),
           people: await readPeople(tx, version, entries),
           chain,
           entries,

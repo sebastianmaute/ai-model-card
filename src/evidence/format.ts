@@ -41,10 +41,23 @@ const entryContent = z.object({
   snapshot: z.unknown(),
 });
 
+/** The complete component list. Exactly these fields go into its hash. */
+const component = z.object({
+  type: z.string(),
+  name: z.string(),
+  version: z.string(),
+  release: optionalText,
+  sourceName: optionalText,
+  sourceVersion: optionalText,
+  isInternal: z.boolean(),
+});
+
 const snapshot = z.looseObject({
   label: z.string(),
   sha256: z.string(),
   model: z.looseObject({ name: z.string() }),
+  /** Missing in versions without a list, and in packages from before there were lists. */
+  components: z.looseObject({ hash: z.string(), count: z.int() }).optional(),
 });
 
 const predicate = z.object({
@@ -62,6 +75,8 @@ const predicate = z.object({
     conditions: optionalText,
     snapshot,
   }),
+  /** Only if the snapshot names a list. */
+  components: z.array(component).optional(),
   people: z.array(z.object({ id: z.string(), name: z.string() })),
   /** The content hash of every history entry, also of other models. The first one is entry 1. */
   chain: z.array(sha256Hex),

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { SECTIONS } from "@/domain/card";
 import { parseDatasets } from "@/domain/details";
+import { addressOf } from "@/sbom/package-url";
 import type { ExportData } from "./data";
 import { factsOfExport } from "./facts";
 import { isSpdxExpression } from "./license";
@@ -89,6 +90,14 @@ export function toSpdx(data: ExportData): string {
   const baseModel = details.baseModel
     ? [element("software_Package", "base-model", { name: details.baseModel, software_primaryPurpose: "model" })]
     : [];
+  const components = data.components.map((component, index) => {
+    const address = addressOf(component);
+    return element("software_Package", `component-${index + 1}`, {
+      name: component.name,
+      ...(component.version && { software_packageVersion: component.version }),
+      ...(address && { software_packageUrl: address }),
+    });
+  });
   const relation = (relationshipType: string, to: readonly string[]) =>
     to.length === 0 ? [] : [element("Relationship", relationshipType, { relationshipType, from: model.spdxId, to })];
   const idsOf = (elements: readonly Element[]) => elements.map(({ spdxId }) => spdxId);
@@ -100,11 +109,13 @@ export function toSpdx(data: ExportData): string {
     ...license,
     ...datasets,
     ...baseModel,
+    ...components,
     ...relation("hasDeclaredLicense", license.length > 0 ? idsOf(license) : [NO_ASSERTION_LICENSE]),
     // The registry records what is declared, and does not analyse licences itself.
     ...relation("hasConcludedLicense", [NO_ASSERTION_LICENSE]),
     ...relation("trainedOn", idsOf(datasets)),
     ...relation("descendantOf", idsOf(baseModel)),
+    ...relation("dependsOn", idsOf(components)),
     ...annotations(data, model.spdxId, element),
   ];
   const meetsAiProfile = Boolean(data.approvedAt && details.downloadUrl);

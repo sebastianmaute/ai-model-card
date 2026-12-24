@@ -104,3 +104,22 @@ export function componentOf(entry: Entry, origin: Origin): Component | string {
   };
   return problemOf(component) ?? component;
 }
+
+function placeOf({ type, name, release }: Component): Readonly<{ namespace: string | null; name: string }> {
+  if (LINUX_TYPES.includes(type)) return { namespace: release?.split("-")[0] ?? null, name };
+  const end = name.lastIndexOf(type === "maven" ? ":" : "/");
+  return end < 0 ? { namespace: null, name } : { namespace: name.slice(0, end), name: name.slice(end + 1) };
+}
+
+/** The address of a component for other tools, or nothing if its kind does not allow one. */
+export function addressOf(component: Component): string | null {
+  const { type, version, release, sourceName, sourceVersion } = component;
+  const { namespace, name } = placeOf(component);
+  const upstream = sourceName && (sourceVersion && sourceVersion !== version ? `${sourceName}@${sourceVersion}` : sourceName);
+  const qualifiers = { ...(release && { distro: release }), ...(upstream && { upstream }) };
+  try {
+    return new PackageURL(type, namespace, name, version || null, qualifiers, null).toString();
+  } catch {
+    return null;
+  }
+}

@@ -5,6 +5,7 @@ import { GENESIS_HASH, contentHash, linkHash } from "@/domain/chain";
 import { effectiveStatus } from "@/domain/lifecycle";
 import { cardHash, differences, stateAfter, type VersionState } from "@/domain/version-state";
 import { checkSignature } from "./certificate";
+import { checkComponents, describeOpenFindings } from "./components";
 import {
   failed,
   isSameFingerprint,
@@ -221,8 +222,10 @@ export async function checkEvidence(file: unknown, options: CheckOptions): Promi
     ...checkEntries(predicate),
     ...checkVersion(predicate),
     ...checkSubjects(statement),
+    ...checkComponents(predicate),
     ...(await checkProofs(predicate, chainHashes(predicate.chain), timestampSigners)),
     describe(predicate, now),
+    ...describeOpenFindings(predicate),
     note("The signature shows that the registry issued this. It is not a personal signature of the approver."),
   ];
 }
