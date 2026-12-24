@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
+import { SettingsChanges, TrustedCertificates } from "@/components/settings-tables";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getDb } from "@/db/client";
 import { requireActor } from "@/lib/actor";
 import { env } from "@/lib/env";
+import { certificateOverview } from "@/lib/evidence-key";
 import { orNotFound } from "@/lib/pages";
 import { formatDateTime } from "@/lib/dates";
 import { listProofs, type Proof } from "@/services/anchors";
 import { integrityReport } from "@/services/integrity";
-import { effectiveSettings } from "@/services/settings";
+import { effectiveSettings, settingsHistory, storedSettings } from "@/services/settings";
 
 export const metadata: Metadata = { title: "Integrity" };
 
@@ -39,7 +41,7 @@ function Proofs({ proofs }: { proofs: readonly Proof[] }) {
         merkle root with a block explorer.
       </p>
       {proofs.length === 0 ? (
-        <p>There are no outside proofs yet. An administrator of the server can switch them on.</p>
+        <p>There are no outside proofs yet. An admin can choose a timestamp provider on the Settings page.</p>
       ) : (
         <Table aria-label="Outside proofs">
           <TableHeader>
@@ -70,11 +72,15 @@ function Proofs({ proofs }: { proofs: readonly Proof[] }) {
 
 export default async function IntegrityPage() {
   const actor = await requireActor();
-  const { signers } = await effectiveSettings(getDb(), env());
-  const timestampSigners = signers.value;
-  const [{ entries, headHash, problems }, proofs] = await orNotFound(
-    Promise.all([integrityReport(getDb(), actor, { timestampSigners }),
-      listProofs(getDb(), actor, timestampSigners),
+  const db = getDb();
+  const { signers } = await effectiveSettings(db, env());
+  const [{ entries, headHash, problems }, proofs, stored, changes, { warning }] = await orNotFound(
+    Promise.all([
+      integrityReport(db, actor, { timestampSigners: signers.value }),
+      listProofs(db, actor, signers.value),
+      storedSettings(db),
+      settingsHistory(db, actor),
+      certificateOverview(db),
     ]),
   );
   return (
@@ -98,6 +104,11 @@ export default async function IntegrityPage() {
           </AlertDescription>
         </Alert>
       )}
+      {warning && (
+        <Alert variant="destructive">
+          <AlertDescription>{warning}</AlertDescription>
+        </Alert>
+      )}
       <div className="text-sm">
         <p>{entries} entries checked. Newest entry:</p>
         <p className="font-mono wrap-anywhere">{`${entries}:${headHash}`}</p>
@@ -111,6 +122,13 @@ export default async function IntegrityPage() {
         </ul>
       )}
       <Proofs proofs={proofs} />
+      <section aria-labelledby="settings" className="flex flex-col gap-3">
+        <h2 id="settings" className="text-lg font-semibold">
+          Trusted certificates and settings
+        </h2>
+        <TrustedCertificates inForce={signers} stored={stored.trustedSigners} />
+        <SettingsChanges changes={changes} />
+      </section>
     </div>
   );
 }

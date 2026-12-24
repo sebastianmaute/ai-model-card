@@ -6,10 +6,13 @@ test("login page is accessible", async ({ openAs }) => {
   await expectAccessible(page);
 });
 
-test("account and users pages are accessible", async ({ openAs }) => {
+test("account, users and settings pages are accessible", async ({ openAs }) => {
   const page = await openAs("admin");
   await page.goto("/account");
   await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+  await expectAccessible(page);
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   await expectAccessible(page);
   await page.goto("/users");
   await expect(page.getByRole("heading", { name: "Users" })).toBeVisible();

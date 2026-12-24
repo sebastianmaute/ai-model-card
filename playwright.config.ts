@@ -20,6 +20,8 @@ if (!existsSync(keyFile)) {
 
 // Runs the vulnerability check, which changes the versions of all tests.
 const JOURNEY = "vulnerability-journey.spec.ts";
+// Changes the settings that all tests share.
+const SETTINGS = "settings.spec.ts";
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -30,8 +32,9 @@ export default defineConfig({
   use: { baseURL, trace: "retain-on-failure" },
   projects: [
     { name: "setup", testMatch: /.*\.setup\.ts/ },
-    { name: "chromium", use: { ...devices["Desktop Chrome"] }, dependencies: ["setup"], testIgnore: JOURNEY },
+    { name: "chromium", use: { ...devices["Desktop Chrome"] }, dependencies: ["setup"], testIgnore: [JOURNEY, SETTINGS] },
     { name: "journey", use: { ...devices["Desktop Chrome"] }, dependencies: ["chromium"], testMatch: JOURNEY },
+    { name: "settings", use: { ...devices["Desktop Chrome"] }, dependencies: ["journey"], testMatch: SETTINGS },
   ],
   webServer: {
     // The production build, because the security policy differs in development.

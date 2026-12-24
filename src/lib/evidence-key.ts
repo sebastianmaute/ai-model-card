@@ -1,10 +1,11 @@
 import type { KeyObject } from "node:crypto";
 import type { DbOrTx } from "@/db/client";
 import { AppError } from "@/domain/errors";
-import { belongsTo, readCertificates } from "@/evidence/certificate";
+import { belongsTo, describeCertificate, readCertificates, type CertificateDetails } from "@/evidence/certificate";
 import { readSigningKey } from "@/evidence/signing";
 import { requestFromSigner } from "@/services/anchors";
 import { refuseInvalid, type Signer } from "@/services/evidence";
+import { expiryWarning } from "@/services/certificate-settings";
 import { effectiveSettings } from "@/services/settings";
 import { env } from "./env";
 
@@ -67,6 +68,30 @@ export async function evidenceSigner(db: DbOrTx): Promise<Signer | null> {
     certificates,
     timestamp: needsTimestamp ? (signature) => requestFromSigner(url, signature, signers.value) : null,
   };
+}
+
+export type CertificateOverview = Readonly<{
+  hasKey: boolean;
+  details: CertificateDetails | null;
+  /** What admins and approvers have to know, for example that the certificate ends soon. */
+  warning: string | null;
+}>;
+
+/** What pages show about the certificate. Never throws because of a file. */
+export async function certificateOverview(db: DbOrTx): Promise<CertificateOverview> {
+  let key: KeyObject | null = null;
+  try {
+    key = evidenceKey();
+    const chain = key === null ? [] : (await evidenceCertificates(db, key)).map(describeCertificate);
+    const [details] = chain;
+    if (!details) return { hasKey: key !== null, details: null, warning: null };
+    // A package needs the whole chain, so the first certificate that ends counts.
+    const firstEnd = new Date(Math.min(...chain.map(({ expires }) => expires.getTime())));
+    return { hasKey: true, details, warning: expiryWarning(firstEnd, new Date()) };
+  } catch (error) {
+    if (error instanceof AppError) return { hasKey: key !== null, details: null, warning: error.message };
+    throw error;
+  }
 }
 
 export type EvidenceStatus = Readonly<{ state: "off" | "ready" } | { state: "unusable"; message: string }>;
