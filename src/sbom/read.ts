@@ -7,7 +7,7 @@ import {
   type Component,
 } from "@/domain/vulnerabilities/component";
 import { isCycloneDxFromSyft, readCycloneDx } from "./cyclonedx";
-import { fieldsOf, type Fields } from "./json";
+import { fieldsOf, type Fields } from "@/lib/json-fields";
 import { componentOf, type Entry, type Ignored } from "./package-url";
 import { isSpdxFromSyft, readSpdx } from "./spdx";
 

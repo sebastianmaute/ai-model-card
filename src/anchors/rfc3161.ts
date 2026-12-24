@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
-import { fetchBytes } from "./fetch-bytes";
+import { fetchProof } from "./fetch-proof";
 import { ProofError } from "./proof-error";
 
 const SHA256 = "2.16.840.1.101.3.4.2.1";
@@ -118,7 +118,7 @@ export async function requestTimestamp(url: string, content: Content): Promise<B
     nonce,
     certReq: true,
   });
-  const proof = await fetchBytes(url, {
+  const proof = await fetchProof(url, {
     method: "POST",
     headers: { "content-type": "application/timestamp-query", accept: "application/timestamp-reply" },
     body: request.toSchema().toBER(),

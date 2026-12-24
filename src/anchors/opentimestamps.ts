@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { fetchBytes } from "./fetch-bytes";
+import { fetchProof } from "./fetch-proof";
 import {
   BITCOIN,
   ByteReader,
@@ -81,7 +81,7 @@ export async function requestOts(text: string, calendars: readonly string[]): Pr
   const commitment = createHash("sha256").update(digest).update(nonce).digest();
   const answers = await Promise.allSettled(
     calendars.map(async (calendar) => {
-      const answer = await fetchBytes(`${calendar}/digest`, {
+      const answer = await fetchProof(`${calendar}/digest`, {
         method: "POST",
         headers: ACCEPT,
         body: new Uint8Array(commitment),
@@ -108,7 +108,7 @@ async function completion(attestation: Attestation, message: Buffer, isTrusted: 
   // The address comes from the proof, so it could point anywhere.
   if (!isTrusted(calendar)) return null;
   try {
-    const answer = await fetchBytes(`${calendar}/timestamp/${message.toString("hex")}`, { headers: ACCEPT });
+    const answer = await fetchProof(`${calendar}/timestamp/${message.toString("hex")}`, { headers: ACCEPT });
     return answer && parseTree(answer);
   } catch (error) {
     // One calendar that is down must not stop the others. The next run asks again.

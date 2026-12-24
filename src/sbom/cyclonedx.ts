@@ -1,4 +1,4 @@
-import { fieldsOf, listOf, textOf, textOrNull, type Fields } from "./json";
+import { fieldsOf, listOf, textOf, textOrNull, type Fields } from "@/lib/json-fields";
 import type { Entry } from "./package-url";
 
 const TRIVY = "aquasecurity:trivy:";
