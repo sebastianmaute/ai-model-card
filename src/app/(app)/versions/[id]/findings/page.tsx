@@ -8,6 +8,7 @@ import { pageOf } from "@/components/pagination";
 import { VulnerabilityNotice } from "@/components/vulnerability-notice";
 import { getDb } from "@/db/client";
 import {
+  answerMark,
   canAnswer,
   canConfirm,
   canReport,
@@ -45,9 +46,10 @@ function ordered(findings: readonly FindingDetail[], isApprover: boolean): Findi
 type Mode = "answer" | "confirm" | null;
 
 function selectIdFor(mode: Mode) {
-  return ({ id, state }: FindingDetail): string | null => {
+  return (finding: FindingDetail): string | null => {
+    const { id, state } = finding;
     if (mode === "answer") return state.status === "gone" ? null : id;
-    return mode === "confirm" && state.status === "waiting" ? state.latestAnswerId : null;
+    return mode === "confirm" && state.status === "waiting" ? answerMark(finding) : null;
   };
 }
 

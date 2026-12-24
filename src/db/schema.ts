@@ -46,6 +46,8 @@ export type CardSnapshot = Card &
       approverName: string;
       /** IDs of serious findings without a valid answer. Only if there is a component list or a finding. */
       openFindings?: readonly string[];
+      /** How far the version had been checked by then. Together with `openFindings`. */
+      check?: Readonly<{ checkedAt: string | null; components: number; notChecked: number }>;
     }>;
   }>;
 /** The file that a component list was read from. The file itself is not stored. */

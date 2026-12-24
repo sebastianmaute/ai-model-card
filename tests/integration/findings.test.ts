@@ -4,7 +4,7 @@ import { findingEvents, findings, historyEntries } from "@/db/schema";
 import { InvalidTransition, NotFound, PermissionDenied, StaleEdit, ValidationFailed } from "@/domain/errors";
 import type { Actor, Role } from "@/domain/lifecycle";
 import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
-import { isSerious, SEVERITIES } from "@/domain/vulnerabilities/finding";
+import { answerMark, isSerious, SEVERITIES } from "@/domain/vulnerabilities/finding";
 import { listFindings, summariesFor, summaryFor } from "@/services/finding-queries";
 import { answerFindings, decideOnAnswers } from "@/services/findings";
 import { record } from "@/services/history";
@@ -31,11 +31,11 @@ type Prepared = Awaited<ReturnType<typeof withFindings>>;
 const answer = (actor: Actor, { versionId, ids }: Prepared, kind: "affected" | "not_affected" | "fixed" = "not_affected", reason = "Not reachable") =>
   answerFindings(db, actor, versionId, { findingIds: ids, answer: kind, reason });
 
-async function waitingIds(versionId: string): Promise<string[]> {
-  return (await listFindings(db, versionId)).flatMap(({ state }) => (state.status === "waiting" ? (state.latestAnswerId ?? []) : []));
+async function waitingAnswers(versionId: string): Promise<string[]> {
+  return (await listFindings(db, versionId)).flatMap((finding) => (finding.state.status === "waiting" ? (answerMark(finding) ?? []) : []));
 }
 const decide = async (actor: Actor, versionId: string, decision: "confirm" | "refuse", reason = "Checked") =>
-  decideOnAnswers(db, actor, versionId, { answerIds: await waitingIds(versionId), decision, reason });
+  decideOnAnswers(db, actor, versionId, { answers: await waitingAnswers(versionId), decision, reason });
 
 const entriesOf = (versionId: string, action: string) =>
   db.select().from(historyEntries).where(eq(historyEntries.versionId, versionId)).orderBy(asc(historyEntries.seq))
@@ -177,14 +177,14 @@ test("an answer that was replaced cannot be confirmed any more", async () => {
   const prepared = await withFindings("CVE-1", "CVE-2");
   const { owner, versionId, ids } = prepared;
   await answer(owner, prepared);
-  const seen = await waitingIds(versionId);
+  const seen = await waitingAnswers(versionId);
   await answer(owner, { ...prepared, ids: [ids[1]] }, "fixed");
   const approver = await makeUser("approver");
-  const outdated = { answerIds: seen, decision: "confirm" as const, reason: "" };
+  const outdated = { answers: seen, decision: "confirm" as const, reason: "" };
   await expect(decideOnAnswers(db, approver, versionId, outdated)).rejects.toThrow(StaleEdit);
   expect(await statusesOf(versionId)).toEqual(["CVE-1 waiting", "CVE-2 waiting"]);
   await decide(approver, versionId, "confirm");
-  const again = { ...outdated, answerIds: (await listFindings(db, versionId)).map(({ state }) => state.latestAnswerId!) };
+  const again = { ...outdated, answers: (await listFindings(db, versionId)).map((finding) => answerMark(finding)!) };
   await expect(decideOnAnswers(db, approver, versionId, again)).rejects.toThrow(StaleEdit);
 });
 
@@ -196,8 +196,8 @@ test("findings and answers of another version are not found, and nothing is stor
   expect(await db.select().from(findingEvents)).toEqual([]);
   await answer(first.owner, first);
   await answer(second.owner, second);
-  const answerIds = [...(await waitingIds(first.versionId)), ...(await waitingIds(second.versionId))];
-  const decision = { answerIds, decision: "confirm" as const, reason: "" };
+  const answers = [...(await waitingAnswers(first.versionId)), ...(await waitingAnswers(second.versionId))];
+  const decision = { answers, decision: "confirm" as const, reason: "" };
   await expect(decideOnAnswers(db, await makeUser("approver"), first.versionId, decision)).rejects.toThrow(NotFound);
   expect(await statusesOf(first.versionId)).toEqual(["CVE-1 waiting"]);
 });
@@ -264,6 +264,21 @@ describe("approval", () => {
   });
 });
 
+test("an answer cannot be confirmed if the finding got worse since the page was loaded", async () => {
+  const prepared = await withFindings("CVE-1");
+  const { owner, versionId, osv } = prepared;
+  await answer(owner, prepared);
+  const approver = await makeUser("approver");
+  const answers = await waitingAnswers(versionId);
+  osv.data.exploited.push("CVE-1");
+  await osv.check();
+  await expect(decideOnAnswers(db, approver, versionId, { answers, decision: "confirm", reason: "" })).rejects.toThrow(StaleEdit);
+  expect(await statusesOf(versionId)).toEqual(["CVE-1 waiting"]);
+  expect((await listFindings(db, versionId))[0].state.hasChanged).toBe(true);
+  await decide(approver, versionId, "confirm");
+  expect((await listFindings(db, versionId))[0].state).toMatchObject({ status: "not_affected", hasChanged: false });
+});
+
 test("a version is not clean once a settled finding got worse, until someone looks at it again", async () => {
   const prepared = await withFindings("CVE-1");
   const { owner, versionId, osv } = prepared;
@@ -278,6 +293,20 @@ test("a version is not clean once a settled finding got worse, until someone loo
   await answer(owner, prepared);
   await decide(approver, versionId, "confirm");
   expect(await summary()).toMatchObject({ changed: 0, isClean: true });
+});
+
+test("an approval is refused if a settled finding got worse since the page was loaded", async () => {
+  const prepared = await withFindings("CVE-1");
+  const { owner, versionId, osv } = prepared;
+  const approver = await makeUser("approver");
+  await answer(owner, prepared);
+  await decide(approver, versionId, "confirm");
+  await submitDraft(owner, versionId);
+  const seen = await markOf(versionId);
+  osv.data.exploited.push("CVE-1");
+  await osv.check();
+  await expect(approveIt(approver, versionId, seen)).rejects.toThrow(StaleEdit);
+  await approveIt(approver, versionId, await markOf(versionId));
 });
 
 describe("integrity", () => {

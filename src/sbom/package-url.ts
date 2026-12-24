@@ -1,7 +1,7 @@
 import { PackageURL } from "packageurl-js";
 import { printable } from "@/domain/plain-text";
 import { MAX_NAME_LENGTH, MAX_VERSION_LENGTH, type Component } from "@/domain/vulnerabilities/component";
-import { isPublic } from "./repositories";
+import { isInternalPlace, isPublic, isPublicCode } from "./repositories";
 
 const MAX_TYPE_LENGTH = 50;
 const LINUX_TYPES = ["deb", "apk"];
@@ -12,6 +12,10 @@ export type Entry = Readonly<{
   version: string;
   address: string | null;
   source: Readonly<{ name: string; version: string | null }> | null;
+  /** Where the file says the package can be downloaded. Some tools write its home page here. */
+  places: readonly string[];
+  /** False for files, operating systems and the like, which nobody expects to be checked. */
+  isPackage: boolean;
 }>;
 export type Ignored = Readonly<{ name: string; reason: string }>;
 export type Origin = Readonly<{ isFromSyft: boolean; publicMirrors: readonly string[] }>;
@@ -71,7 +75,7 @@ function sourceOf(address: Address, version: string, { source }: Entry, isFromSy
   return isFromSyft ? { sourceName: address.name, sourceVersion: version } : { sourceName: null, sourceVersion: null };
 }
 
-function problemOf({ type, name, version, sourceName, sourceVersion }: Component): string | null {
+function isUsable({ type, name, version, sourceName, sourceVersion }: Component): boolean {
   const names = [name, sourceName ?? ""];
   const versions = [version, sourceVersion ?? ""];
   const isTooLong =
@@ -79,18 +83,16 @@ function problemOf({ type, name, version, sourceName, sourceVersion }: Component
     names.some((text) => text.length > MAX_NAME_LENGTH) ||
     versions.some((text) => text.length > MAX_VERSION_LENGTH);
   // Such texts are not cut or cleaned: the result would be another package, about which nothing is known.
-  if (isTooLong) return "Name or version too long";
-  return names.some((text) => /\s/.test(text)) || [...names, ...versions].some((text) => printable(text) !== text)
-    ? "Name or version with unusual characters"
-    : null;
+  if (isTooLong) return false;
+  return !names.some((text) => /\s/.test(text)) && [...names, ...versions].every((text) => printable(text) === text);
 }
 
-/** Turns an entry into a component, or says why that is not possible. */
-export function componentOf(entry: Entry, origin: Origin): Component | string {
-  if (entry.address === null) return "No package address";
+/** Turns an entry into a component. Null if its address is missing or cannot be used. */
+export function componentOf(entry: Entry, origin: Origin): Component | null {
+  if (entry.address === null) return null;
   const address = parse(entry.address);
-  if (!address) return "Unreadable package address";
-  const { repository_url, download_url } = address.qualifiers;
+  if (!address) return null;
+  const { repository_url, download_url, vcs_url } = address.qualifiers;
   const version = versionOf(address, entry);
   const component = {
     type: address.type,
@@ -98,11 +100,14 @@ export function componentOf(entry: Entry, origin: Origin): Component | string {
     version,
     release: LINUX_TYPES.includes(address.type) ? releaseOf(address) : null,
     ...sourceOf(address, version, entry, origin.isFromSyft),
-    isInternal: [repository_url, download_url].some(
-      (place) => place !== undefined && !isPublic(address.type, place, origin.publicMirrors),
-    ),
+    isInternal:
+      [repository_url, download_url].some(
+        (place) => place !== undefined && !isPublic(address.type, place, origin.publicMirrors),
+      ) ||
+      (vcs_url !== undefined && !isPublicCode(vcs_url, origin.publicMirrors)) ||
+      entry.places.some((place) => isInternalPlace(address.type, place, origin.publicMirrors)),
   };
-  return problemOf(component) ?? component;
+  return isUsable(component) ? component : null;
 }
 
 function placeOf({ type, name, release }: Component): Readonly<{ namespace: string | null; name: string }> {

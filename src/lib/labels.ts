@@ -27,6 +27,7 @@ export const ORIGIN_LABELS: Readonly<Record<Origin, string>> = {
 };
 
 export const SKIP_LABELS: Readonly<Record<SkipReason, string>> = {
+  address: "no usable package address",
   type: "this kind of package is not covered",
   version: "no exact version",
   source_package: "source package unknown",

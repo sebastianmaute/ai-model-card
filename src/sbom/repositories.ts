@@ -14,6 +14,14 @@ const PUBLIC_HOSTS: Readonly<Record<string, readonly string[]>> = {
   apk: ["dl-cdn.alpinelinux.org"],
 };
 
+/** Anyone can read most code here, so a package from there is not internal just because of that. */
+const PUBLIC_CODE_HOSTS = ["github.com", "gitlab.com", "bitbucket.org", "codeberg.org"];
+
+const INTERNAL_ENDING = /\.(?:corp|home|internal|intra|intranet|lan|local|localhost|private|test)$/;
+const IP_ADDRESS = /^(?:[\d.]+|\[.*\])$/;
+/** How the addresses of Nexus and Artifactory look, which companies use for their own packages. */
+const REPOSITORY_PATH = /^\/(?:artifactory|nexus|repository)\//i;
+
 type Place = Readonly<{ host: string; path: string }>;
 
 /** Reads "https://host/path" and "host/path". Null if it is neither. */
@@ -36,4 +44,23 @@ export function isPublic(type: string, address: string, publicMirrors: readonly 
     const known = placeOf(mirror);
     return known !== null && isInside(place, known);
   });
+}
+
+/** For addresses of source code, such as "git+https://github.com/x/y". */
+export function isPublicCode(address: string, publicMirrors: readonly string[]): boolean {
+  const place = placeOf(address.replace(/^git\+/, ""));
+  return place !== null && (PUBLIC_CODE_HOSTS.includes(place.host) || isPublic("", address.replace(/^git\+/, ""), publicMirrors));
+}
+
+/**
+ * For download addresses. Tools also write home pages there, so an unknown host proves nothing.
+ * Only what is clearly inside a private network, or a company's own repository, counts.
+ */
+export function isInternalPlace(type: string, address: string, publicMirrors: readonly string[]): boolean {
+  if (/^file:/i.test(address)) return true;
+  if (!address.includes("://")) return false;
+  const place = placeOf(address);
+  if (!place || isPublic(type, address, publicMirrors)) return false;
+  const host = place.host.replace(/:\d+$/, "").toLowerCase();
+  return !host.includes(".") || IP_ADDRESS.test(host) || INTERNAL_ENDING.test(host) || REPOSITORY_PATH.test(`${place.path}/`);
 }

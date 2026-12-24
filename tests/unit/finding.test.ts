@@ -98,6 +98,13 @@ test("a confirmed answer stays, but is marked if the finding got worse", () => {
   expect(stateOf(facts({ severity: "critical" }), seen).hasChanged).toBe(false);
 });
 
+test("whoever confirms an answer can see that the finding got worse after it", () => {
+  const waiting = events("not_affected");
+  expect(stateOf(facts({ severity: "critical" }), waiting)).toMatchObject({ status: "waiting", hasChanged: true });
+  expect(stateOf(facts(), waiting).hasChanged).toBe(false);
+  expect(stateOf(facts({ severity: "critical" }), events("not_affected", "refuse")).hasChanged).toBe(false);
+});
+
 test("no longer reported", () => {
   const gone = facts({ isReported: false });
   expect(stateOf(gone, [])).toMatchObject({ status: "gone", needsAnswer: false, hasChanged: false });

@@ -40,7 +40,7 @@ export type FindingEvent = Readonly<{
 export type FindingState = Readonly<{
   status: FindingStatus;
   needsAnswer: boolean;
-  /** The finding got worse since its answer became valid. */
+  /** The finding got worse since its answer was given or confirmed. */
   hasChanged: boolean;
   latestAnswerId: string | null;
 }>;
@@ -103,10 +103,19 @@ export function stateOf(facts: FindingFacts, events: readonly FindingEvent[]): F
   return {
     status,
     needsAnswer: status === "open" && isSerious(facts),
-    hasChanged: gotWorse && ANSWERS.some((answer) => answer === status),
+    hasChanged: gotWorse && status !== "open" && status !== "gone",
     latestAnswerId: latest?.id ?? null,
   };
 }
+
+/** Names an answer together with what the reader saw of its finding, so that nobody confirms something else. */
+export function answerMark(
+  finding: Pick<FindingFacts, "severity" | "isExploited" | "isMalicious"> & Readonly<{ state: Pick<FindingState, "latestAnswerId"> }>,
+): string | null {
+  const { latestAnswerId } = finding.state;
+  return latestAnswerId && [latestAnswerId, finding.severity, finding.isExploited, finding.isMalicious].join(" ");
+}
+export const answerIdOf = (mark: string): string => mark.split(" ")[0];
 
 /**
  * From when on answers count after several findings turned out to be the same one.
@@ -121,7 +130,10 @@ export function mergedCountFrom(
     const answer = events.find(({ id }) => id === latestAnswerId)?.answer;
     return answer ? `${status} ${answer}` : [];
   });
-  if (new Set(answers).size > 1) return now;
+  // Answers can be newer than the check, because people work while it asks the source.
+  if (new Set(answers).size > 1) {
+    return [now, ...findings.flatMap(({ events }) => events.map(({ at }) => at))].toSorted().at(-1) ?? now;
+  }
   const earlier = findings.flatMap(({ facts }) => facts.answersCountFrom ?? []);
   return earlier.toSorted().at(-1) ?? null;
 }

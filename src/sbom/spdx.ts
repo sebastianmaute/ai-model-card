@@ -10,6 +10,13 @@ function addressOf(entry: Fields): string | null {
   return reference ? textOf(reference.referenceLocator) : null;
 }
 
+const OTHER_PURPOSES = ["CONTAINER", "DEVICE", "FILE", "FIRMWARE", "OPERATING-SYSTEM"];
+/** Trivy lists the operating system and files such as "requirements.txt" as packages too. */
+const TRIVY_OTHER = /^SPDXRef-(?:Application|OperatingSystem)-/;
+
+const isPackage = ({ primaryPackagePurpose, SPDXID }: Fields): boolean =>
+  !OTHER_PURPOSES.includes(textOf(primaryPackagePurpose)) && !TRIVY_OTHER.test(textOf(SPDXID));
+
 function entryOf(entry: Fields): Entry {
   const [, name, version = null] = TRIVY_SOURCE.exec(textOf(entry.sourceInfo)) ?? [];
   return {
@@ -17,6 +24,9 @@ function entryOf(entry: Fields): Entry {
     version: textOf(entry.versionInfo),
     address: addressOf(entry),
     source: name ? { name, version } : null,
+    // "NOASSERTION" and "NONE" are not addresses and say nothing.
+    places: [textOf(entry.downloadLocation)],
+    isPackage: isPackage(entry),
   };
 }
 

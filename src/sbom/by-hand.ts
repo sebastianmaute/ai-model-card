@@ -28,9 +28,9 @@ export function componentByHand(input: Readonly<{ type: string; name: string; ve
     throw refusal;
   }
   const component = componentOf(
-    { name, version, address, source: null },
+    { name, version, address, source: null, places: [], isPackage: true },
     { isFromSyft: false, publicMirrors: [] },
   );
-  if (typeof component === "string") throw refusal;
+  if (!component) throw refusal;
   return component;
 }

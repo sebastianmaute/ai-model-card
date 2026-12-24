@@ -8,6 +8,8 @@ import type { Actor } from "@/domain/lifecycle";
 import {
   ANSWERS,
   SEVERITIES,
+  answerIdOf,
+  answerMark,
   canAnswer,
   canConfirm,
   canReport,
@@ -35,10 +37,10 @@ const answerInput = z.object({
   answer: z.enum(ANSWERS, "Choose an answer."),
   reason: requiredReason,
 });
-const answerIds = ids("Choose at least one answer.");
+const answers = ids("Choose at least one answer.");
 const decisionInput = z.discriminatedUnion("decision", [
-  z.object({ decision: z.literal("confirm"), answerIds, reason: optionalReason }),
-  z.object({ decision: z.literal("refuse"), answerIds, reason: requiredReason }),
+  z.object({ decision: z.literal("confirm"), answers, reason: optionalReason }),
+  z.object({ decision: z.literal("refuse"), answers, reason: requiredReason }),
 ]);
 
 const problemInput = z.object({
@@ -53,8 +55,8 @@ const problemInput = z.object({
 export type NewFinding = Readonly<{ title: string; description: string; severity: Severity; url: string }>;
 export type AnswerInput = Readonly<{ findingIds: readonly string[]; answer: Answer; reason: string }>;
 export type DecisionInput = Readonly<{
-  /** The answers that were on the page, so that nobody confirms one they have not seen. */
-  answerIds: readonly string[];
+  /** `answerMark` of the answers that were on the page, so that nobody confirms something they have not seen. */
+  answers: readonly string[];
   decision: "confirm" | "refuse";
   reason: string;
 }>;
@@ -91,25 +93,27 @@ export async function answerFindings(db: Db, actor: Actor, versionId: string, in
 
 /** Confirms or refuses answers that wait for it. */
 export async function decideOnAnswers(db: Db, actor: Actor, versionId: string, input: DecisionInput): Promise<void> {
-  const { answerIds: chosenIds, decision, reason } = parseInput(decisionInput, input);
-  const wanted = [...new Set(chosenIds)];
+  const { answers: marks, decision, reason } = parseInput(decisionInput, input);
+  const wanted = [...new Set(marks)];
+  const wantedIds = [...new Set(wanted.map(answerIdOf))];
   await changeFindings(db, actor, versionId, canConfirm, async (tx, target) => {
     const waiting = new Map(
       (await readFindings(tx, target.versionId, true)).flatMap((finding) => {
-        const { status, latestAnswerId } = stateOf(factsFrom(finding.row), finding.events);
-        return status === "waiting" && latestAnswerId ? [[latestAnswerId, finding] as const] : [];
+        const state = stateOf(factsFrom(finding.row), finding.events);
+        const mark = answerMark({ ...finding.row, state });
+        return state.status === "waiting" && mark ? [[mark, finding] as const] : [];
       }),
     );
-    const chosen = wanted.flatMap((answerId) => waiting.get(answerId) ?? []);
+    const chosen = wanted.flatMap((mark) => waiting.get(mark) ?? []);
     if (chosen.length < wanted.length) {
       await refuse(async () => {
         const [{ total }] = await tx
           .select({ total: count() })
           .from(findingEvents)
           .innerJoin(findings, eq(findings.id, findingEvents.findingId))
-          .where(and(eq(findings.versionId, target.versionId), inArray(findingEvents.id, wanted)));
-        return total === wanted.length;
-      }, wanted);
+          .where(and(eq(findings.versionId, target.versionId), inArray(findingEvents.id, wantedIds)));
+        return total === wantedIds.length;
+      }, wantedIds);
     }
     const action = decision === "confirm" ? "confirm_answers" : "refuse_answers";
     const events = chosen.map((finding) => ({ finding, kind: decision, answer: null, reason: reason || null }));

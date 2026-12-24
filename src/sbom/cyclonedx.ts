@@ -19,6 +19,37 @@ function sourceOf(component: Fields): Entry["source"] {
   return { name: part("SrcName"), version };
 }
 
+/** Everything else is a package, also if the type is missing. */
+const OTHER_TYPES = [
+  "container",
+  "cryptographic-asset",
+  "data",
+  "device",
+  "device-driver",
+  "file",
+  "firmware",
+  "machine-learning-model",
+  "operating-system",
+  "platform",
+];
+
+/** Trivy lists files such as "requirements.txt" as applications, and their packages separately. */
+function isPackage(component: Fields): boolean {
+  const type = textOf(component.type);
+  const isTrivyFile = listOf(component.properties).some((property) => textOf(fieldsOf(property).name) === `${TRIVY}Class`);
+  return !OTHER_TYPES.includes(type) && !(type === "application" && isTrivyFile);
+}
+
+const placesOf = (component: Fields): string[] =>
+  listOf(component.externalReferences)
+    .map(fieldsOf)
+    .filter(({ type }) => type === "distribution")
+    .map(({ url }) => textOf(url));
+
+/** The product that the file is about. */
+export const productOf = (document: Fields): string | null =>
+  textOf(fieldsOf(fieldsOf(document.metadata).component).name) || null;
+
 /** All components, also nested ones. */
 export function readCycloneDx(document: Fields): Entry[] {
   const entries: Entry[] = [];
@@ -32,6 +63,8 @@ export function readCycloneDx(document: Fields): Entry[] {
       version: textOf(component.version),
       address: textOrNull(component.purl),
       source: sourceOf(component),
+      places: placesOf(component),
+      isPackage: isPackage(component),
     });
     for (let i = nested.length - 1; i >= 0; i -= 1) waiting.push(nested[i]);
   }

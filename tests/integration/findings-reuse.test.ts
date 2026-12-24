@@ -4,6 +4,7 @@ import { findings, historyEntries } from "@/db/schema";
 import { InvalidTransition, PermissionDenied, StaleEdit, ValidationFailed } from "@/domain/errors";
 import type { Actor, Role } from "@/domain/lifecycle";
 import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
+import { answerMark } from "@/domain/vulnerabilities/finding";
 import { listFindings } from "@/services/finding-queries";
 import { suggestionsFor, takeOver } from "@/services/finding-takeover";
 import { addFinding, answerFindings, decideOnAnswers } from "@/services/findings";
@@ -24,10 +25,10 @@ const entriesOf = (versionId: string) =>
   db.select().from(historyEntries).where(eq(historyEntries.versionId, versionId)).orderBy(asc(historyEntries.seq));
 
 async function confirmAll(actor: Actor, versionId: string, decision: "confirm" | "refuse" = "confirm"): Promise<void> {
-  const answerIds = (await listFindings(db, versionId)).flatMap(({ state }) =>
-    state.status === "waiting" ? (state.latestAnswerId ?? []) : [],
+  const answers = (await listFindings(db, versionId)).flatMap((finding) =>
+    finding.state.status === "waiting" ? (answerMark(finding) ?? []) : [],
   );
-  await decideOnAnswers(db, actor, versionId, { answerIds, decision, reason: "Checked" });
+  await decideOnAnswers(db, actor, versionId, { answers, decision, reason: "Checked" });
 }
 
 describe("findings by hand", () => {

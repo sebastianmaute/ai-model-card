@@ -40,7 +40,7 @@ function ComponentTable({ version, components, isEditable }: TableProps) {
       <TableBody>
         {components.map((component) => (
           <TableRow key={component.key}>
-            <TableCell>{KINDS[component.type] ?? component.type}</TableCell>
+            <TableCell>{(KINDS[component.type] ?? component.type) || "Unknown"}</TableCell>
             <TableCell className="min-w-40 whitespace-normal wrap-anywhere">{component.name}</TableCell>
             <TableCell className="whitespace-normal wrap-anywhere">{component.version}</TableCell>
             <TableCell>{component.release}</TableCell>

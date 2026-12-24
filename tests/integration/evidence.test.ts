@@ -341,6 +341,11 @@ async function approvedWithComponents(): Promise<string> {
   const { owner, versionId } = await makeListed(python("torch"), python("numpy"));
   await (await startOsv({ torch: ["CVE-1"] })).check();
   await submitDraft(owner, versionId);
+  await approveNow(versionId);
+  return versionId;
+}
+
+async function approveNow(versionId: string): Promise<void> {
   const { revision } = await getVersion(db, versionId);
   await approve(db, await makeUser("approver"), versionId, {
     expiresOn: "2999-12-31",
@@ -349,7 +354,6 @@ async function approvedWithComponents(): Promise<string> {
     expectedRevision: revision,
     seenFindings: findingsMark(await listFindings(db, versionId)),
   });
-  return versionId;
 }
 
 test("a package with components passes and names the open findings", async () => {
@@ -361,6 +365,23 @@ test("a package with components passes and names the open findings", async () =>
   expect(failed(findings)).toEqual([]);
   expect(textOf(findings)).toContain("The list of 2 components is the approved one.");
   expect(textOf(findings)).toContain("When it was approved, 1 serious finding had no valid answer.");
+});
+
+test("a package tells how far the version was checked at its approval", async () => {
+  const text = async (versionId: string) => textOf(await checkEvidence(await makeEvidence(versionId), {}));
+  expect(await text(await approvedWithComponents())).toMatch(/The last check before that was at \S+ and covered all 2 components\./);
+  const { owner, versionId } = await makeListed(python("torch"));
+  await submitDraft(owner, versionId);
+  await approveNow(versionId);
+  const unchecked = await text(versionId);
+  expect(unchecked).toContain("When it was approved, it had not been checked for known vulnerabilities.");
+  expect(unchecked).not.toContain("0 serious");
+
+  const partial = await makeListed(python("torch"), python("numpy", "latest"));
+  await (await startOsv()).check();
+  await submitDraft(partial.owner, partial.versionId);
+  await approveNow(partial.versionId);
+  expect(await text(partial.versionId)).toContain("but 1 of 2 components could not be checked");
 });
 
 test("any change to the components is found, even if it is signed again", async () => {

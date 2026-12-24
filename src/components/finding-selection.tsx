@@ -107,7 +107,7 @@ function AnswerDialog({ versionId, ids, finish }: DialogProps) {
 
 function DecisionDialogs({ versionId, ids, finish }: DialogProps) {
   const decide = (decision: "confirm" | "refuse", form: FormData) =>
-    finish(decideOnAnswersAction(versionId, { answerIds: ids, decision, reason: String(form.get("reason")) }));
+    finish(decideOnAnswersAction(versionId, { answers: ids, decision, reason: String(form.get("reason")) }));
   return (
     <>
       <FormDialog
@@ -117,7 +117,7 @@ function DecisionDialogs({ versionId, ids, finish }: DialogProps) {
         submitLabel="Confirm"
         action={(form) => decide("confirm", form)}
       >
-        {(fields) => <ReasonField hint="Optional." error={fields.reason ?? fields.answerIds} />}
+        {(fields) => <ReasonField hint="Optional." error={fields.reason ?? fields.answers} />}
       </FormDialog>
       <FormDialog
         trigger={
@@ -130,7 +130,7 @@ function DecisionDialogs({ versionId, ids, finish }: DialogProps) {
         submitLabel="Refuse"
         action={(form) => decide("refuse", form)}
       >
-        {(fields) => <ReasonField hint="What is missing?" error={fields.reason ?? fields.answerIds} />}
+        {(fields) => <ReasonField hint="What is missing?" error={fields.reason ?? fields.answers} />}
       </FormDialog>
     </>
   );
@@ -140,7 +140,7 @@ type FindingSelectionProps = Readonly<{
   versionId: string;
   /** Owners answer findings, approvers confirm answers. */
   mode: "answer" | "confirm";
-  /** IDs that can be selected: of findings to answer them, of answers to confirm them. */
+  /** What can be selected: IDs of findings to answer them, marks of answers to confirm them. */
   selectable: readonly string[];
   quickChoice: Readonly<{ label: string; ids: readonly string[] }>;
   children: ReactNode;

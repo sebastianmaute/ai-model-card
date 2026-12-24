@@ -42,6 +42,7 @@ export function lookupOf(
     (pattern) => matches(name, pattern, type) || (sourceName !== null && matches(sourceName, pattern, type)),
   );
   if (isInternal || isPrivate) return { skipped: "internal" };
+  if (type === "") return { skipped: "address" };
   if (type === "deb" || type === "apk") {
     if (sourceName === null || sourceVersion === null) return { skipped: "source_package" };
     const ecosystem = linuxEcosystem(type, release);

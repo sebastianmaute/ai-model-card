@@ -3,10 +3,11 @@ import { shortText } from "@/domain/plain-text";
 import {
   MAX_COMPONENTS,
   MAX_NAME_LENGTH,
+  MAX_VERSION_LENGTH,
   withoutDuplicates,
   type Component,
 } from "@/domain/vulnerabilities/component";
-import { isCycloneDxFromSyft, readCycloneDx } from "./cyclonedx";
+import { isCycloneDxFromSyft, productOf, readCycloneDx } from "./cyclonedx";
 import { fieldsOf, type Fields } from "@/lib/json-fields";
 import { componentOf, type Entry, type Ignored } from "./package-url";
 import { isSpdxFromSyft, readSpdx } from "./spdx";
@@ -41,7 +42,7 @@ function parse(bytes: Uint8Array): Fields {
 function entriesOf(document: Fields): { entries: Entry[]; product: string | null; isFromSyft: boolean } {
   if (document.bomFormat === "CycloneDX") {
     if (!Array.isArray(document.components)) refuse("This CycloneDX file lists no components.");
-    return { entries: readCycloneDx(document), product: null, isFromSyft: isCycloneDxFromSyft(document) };
+    return { entries: readCycloneDx(document), product: productOf(document), isFromSyft: isCycloneDxFromSyft(document) };
   }
   if (typeof document.spdxVersion === "string" && document.spdxVersion.startsWith("SPDX-2.")) {
     if (!Array.isArray(document.packages)) refuse("This SPDX file lists no packages.");
@@ -53,21 +54,38 @@ function entriesOf(document: Fields): { entries: Entry[]; product: string | null
   return refuse("This is neither a CycloneDX nor an SPDX file.");
 }
 
+const NO_NAME = "(no name)";
+
+/** Stands for a package that nobody can look up. It stays in the list, so that the version is not called clean. */
+const unidentified = ({ name, version }: Entry): Component => ({
+  type: "",
+  name: shortText(name, MAX_NAME_LENGTH) || NO_NAME,
+  version: shortText(version, MAX_VERSION_LENGTH),
+  release: null,
+  sourceName: null,
+  sourceVersion: null,
+  isInternal: false,
+});
+
+/** An entry with a package address is always a package. Without name and address, there is nothing to list. */
+const isListed = ({ name, address, isPackage }: Entry): boolean => address !== null || (isPackage && name !== "");
+
 /** Reads the software list of a model from a file that anyone may have written. */
 export function readSbom(bytes: Uint8Array, publicMirrors: readonly string[]): SbomContent {
   const { entries, product, isFromSyft } = entriesOf(parse(bytes));
-  const results = entries.map((entry) => ({ entry, result: componentOf(entry, { isFromSyft, publicMirrors }) }));
-  const components = withoutDuplicates(results.flatMap(({ result }) => (typeof result === "string" ? [] : result)));
+  const components = withoutDuplicates(
+    entries.filter(isListed).map((entry) => componentOf(entry, { isFromSyft, publicMirrors }) ?? unidentified(entry)),
+  );
   if (components.length > MAX_COMPONENTS) refuse("This file lists more than 5,000 packages.");
   const named = (name: string, reason: string): Ignored => ({
-    name: shortText(name, MAX_NAME_LENGTH) || "(no name)",
+    name: shortText(name, MAX_NAME_LENGTH) || NO_NAME,
     reason,
   });
   return {
     components,
     ignored: [
       ...(product === null ? [] : [named(product, "The described product itself")]),
-      ...results.flatMap(({ entry, result }) => (typeof result === "string" ? named(entry.name, result) : [])),
+      ...entries.filter((entry) => !isListed(entry)).map(({ name }) => named(name, "Not a package")),
     ],
   };
 }

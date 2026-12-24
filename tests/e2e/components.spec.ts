@@ -17,8 +17,8 @@ test("an owner uploads a file after seeing what it contains", async ({ openAs })
 
   const preview = page.getByRole("region", { name: "Preview" });
   await expect(preview).toContainText("4 packages recognised");
-  await expect(preview).toContainText("1 entry will not be in the list");
-  await expect(preview).toContainText("debian: No package address");
+  await expect(preview).toContainText("2 entries will not be in the list");
+  await expect(preview).toContainText("debian: Not a package");
   await preview.getByText("4 names and versions").click();
   await expect(preview).toContainText("Debian:12: openssl 3.0.11-1~deb12u2");
   await expectAccessible(page);

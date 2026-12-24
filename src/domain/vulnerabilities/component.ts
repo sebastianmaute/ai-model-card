@@ -2,7 +2,7 @@ import { canonicalJson, sha256 } from "../chain";
 
 /** One package that a model version runs with. */
 export type Component = Readonly<{
-  /** The type in package addresses: "pypi", "npm", "deb", … */
+  /** The type in package addresses: "pypi", "npm", "deb", … Empty if the file has no usable address for it. */
   type: string;
   /** As its ecosystem writes it: "@angular/core", "org.x:lib" */
   name: string;
@@ -17,8 +17,8 @@ export type Component = Readonly<{
   isInternal: boolean;
 }>;
 
-/** Why a component cannot be checked. "release" means that the source does not know the Linux release. */
-export const SKIP_REASONS = ["type", "version", "source_package", "release", "internal"] as const;
+/** Why a component cannot be checked. "address" means that nobody can tell which package it is. "release" means that the source does not know the Linux release. */
+export const SKIP_REASONS = ["address", "type", "version", "source_package", "release", "internal"] as const;
 export type SkipReason = (typeof SKIP_REASONS)[number];
 
 export const MAX_COMPONENTS = 5_000;

@@ -62,7 +62,10 @@ describe("Syft and Trivy files, both formats", () => {
       component({ ...deb, name: "apt", version: "2.6.1", sourceName: "apt", sourceVersion: "2.6.1" }),
       component({}),
     ]);
-    expect(ignored).toEqual([{ name: "debian", reason: "No package address" }]);
+    expect(ignored).toEqual([
+      { name: "example/serving", reason: "The described product itself" },
+      { name: "debian", reason: "Not a package" },
+    ]);
   });
 
   test("CycloneDX from Trivy", () => {
@@ -120,8 +123,8 @@ test("packages from other repositories are internal, unless it is a known public
   expect(one("pkg:pypi/x@1").isInternal).toBe(false);
 });
 
-test("entries that cannot be used are listed with their name", () => {
-  const { components, ignored } = read(
+test("packages that cannot be looked up stay in the list, but are never sent", () => {
+  const content = read(
     cyclonedx([
       { name: "own-library" },
       { name: "bad\u0007name", purl: "nonsense" },
@@ -132,16 +135,57 @@ test("entries that cannot be used are listed with their name", () => {
       "text",
     ]),
   );
-  expect(components).toEqual([]);
-  expect(ignored).toEqual([
-    { name: "own-library", reason: "No package address" },
-    { name: "bad name", reason: "Unreadable package address" },
-    { name: "long", reason: "Name or version too long" },
-    { name: "odd", reason: "Name or version with unusual characters" },
-    { name: "spaces", reason: "Name or version with unusual characters" },
-    { name: "(no name)", reason: "Unreadable package address" },
-    { name: "(no name)", reason: "No package address" },
-  ]);
+  const names = ["own-library", "bad name", "long", "odd", "spaces", "(no name)"];
+  expect(content.components).toEqual(names.map((name) => component({ type: "", name, version: "" })));
+  expect(content.ignored).toEqual([{ name: "(no name)", reason: "Not a package" }]);
+  expect(previewOf(content, [])).toMatchObject({ sent: [], skipped: [{ reason: "address", count: 6, names }] });
+});
+
+test("entries that are not packages do not count as unchecked packages", () => {
+  const trivyFile = { type: "application", name: "requirements.txt", properties: [{ name: "aquasecurity:trivy:Class", value: "lang-pkgs" }] };
+  const others = ["operating-system", "file", "container", "data", "machine-learning-model"].map((type) => ({ type, name: type }));
+  const inCycloneDx = read(cyclonedx([trivyFile, ...others, { type: "application", name: "nginx" }]));
+  expect(inCycloneDx.components.map(({ name }) => name)).toEqual(["nginx"]);
+  expect(inCycloneDx.ignored).toHaveLength(6);
+
+  const packages = [
+    { SPDXID: "SPDXRef-OperatingSystem-1", name: "debian", primaryPackagePurpose: "OPERATING-SYSTEM" },
+    { SPDXID: "SPDXRef-Application-1", name: "requirements.txt", primaryPackagePurpose: "APPLICATION" },
+    { SPDXID: "SPDXRef-Package-1", name: "vllm", versionInfo: "0.6.0" },
+  ];
+  const inSpdx = read({ spdxVersion: "SPDX-2.3", packages });
+  expect(inSpdx.components).toEqual([component({ type: "", name: "vllm", version: "0.6.0" })]);
+  expect(inSpdx.ignored).toHaveLength(2);
+});
+
+test.each([
+  ["https://nexus.corp/repository/pypi/x.whl", true],
+  ["https://artifacts.example.com/artifactory/pypi/x.whl", true],
+  ["http://nexus:8081/x.whl", true],
+  ["http://10.0.0.5/x.whl", true],
+  ["file:///builds/x.whl", true],
+  ["https://files.pythonhosted.org/x.whl", false],
+  // Syft writes the home page of a package here.
+  ["https://pytorch.org/", false],
+  ["git+https://github.com/x/x", false],
+  ["NOASSERTION", false],
+  ["NONE", false],
+])("a download address inside the own network makes a package internal: %s", (address, isInternal) => {
+  const inCycloneDx = one("pkg:pypi/x@1", [], { externalReferences: [{ type: "distribution", url: address }] });
+  expect(inCycloneDx.isInternal).toBe(isInternal);
+  const externalRefs = [{ referenceType: "purl", referenceLocator: "pkg:pypi/x@1" }];
+  const inSpdx = read({ spdxVersion: "SPDX-2.3", packages: [{ name: "x", downloadLocation: address, externalRefs }] });
+  expect(inSpdx.components[0].isInternal).toBe(isInternal);
+});
+
+test("a mirror that only passes on public packages is not internal here either", () => {
+  const more = { externalReferences: [{ type: "distribution", url: "https://nexus.corp/repository/pypi/x.whl" }] };
+  expect(one("pkg:pypi/x@1", ["https://nexus.corp/repository/pypi"], more).isInternal).toBe(false);
+});
+
+test("source code from anywhere but the large public hosts makes a package internal", () => {
+  expect(one("pkg:pypi/x@1?vcs_url=git%2Bhttps://git.example.com/x").isInternal).toBe(true);
+  expect(one("pkg:pypi/x@1?vcs_url=git%2Bhttps://github.com/x/x%40abc").isInternal).toBe(false);
 });
 
 test("nested components are found, and equal ones kept once", () => {
@@ -149,9 +193,9 @@ test("nested components are found, and equal ones kept once", () => {
     { name: "app", components: [{ name: "a", purl: "pkg:npm/a@1", components: [{ name: "b", purl: "pkg:npm/b@1" }] }] },
     { name: "a", purl: "pkg:npm/a@1?repository_url=https://nexus.corp" },
   ]);
-  const { components, ignored } = read(nested);
-  expect(ignored).toEqual([{ name: "app", reason: "No package address" }]);
+  const { components } = read(nested);
   expect(components.map((c) => [c.name, c.isInternal])).toEqual([
+    ["app", false],
     ["a", true],
     ["b", false],
   ]);
@@ -203,12 +247,14 @@ describe("hostile files", () => {
   test("wrong types in every field", () => {
     for (const odd of [null, 1, "x", [], {}, [null], [[]], true]) {
       const entry = { name: odd, version: odd, purl: odd, properties: odd, components: odd };
-      expect(quickly(cyclonedx([entry], odd)).components).toEqual([]);
+      // A readable name without a usable address is a package that nobody can check.
+      const listed = odd === "x" ? [{ type: "", name: "x" }] : [];
+      expect(quickly(cyclonedx([entry], odd)).components).toMatchObject(listed);
       const good = { ...entry, purl: "pkg:deb/debian/a@1", properties: [{ name: "aquasecurity:trivy:SrcName", value: odd }] };
       expect(quickly(cyclonedx([good], { tools: odd })).components).toHaveLength(1);
       const spdx = { name: odd, versionInfo: odd, sourceInfo: odd, externalRefs: odd, SPDXID: odd };
       const document = { spdxVersion: "SPDX-2.3", packages: [spdx, odd], creationInfo: odd, relationships: odd, documentDescribes: odd };
-      expect(quickly(document).components).toEqual([]);
+      expect(quickly(document).components).toMatchObject(listed);
     }
   });
 });
@@ -257,12 +303,18 @@ test("the preview says what is sent, what is not checked, and why", () => {
       { reason: "type", count: 1, names: ["glibc"] },
       { reason: "internal", count: 1, names: ["our-tools"] },
     ],
-    ignored: { count: 1, examples: [{ name: "debian", reason: "No package address" }] },
+    ignored: {
+      count: 2,
+      examples: [
+        { name: "example/serving", reason: "The described product itself" },
+        { name: "debian", reason: "Not a package" },
+      ],
+    },
   });
 });
 
 test("the preview stays small for files with very many unusable entries", () => {
-  const ignored = Array.from({ length: 100_000 }, () => ({ name: "x", reason: "No package address" }));
+  const ignored = Array.from({ length: 100_000 }, () => ({ name: "x", reason: "Not a package" }));
   const { count, examples } = previewOf({ components: [], ignored }, []).ignored;
   expect([count, examples.length]).toEqual([100_000, 100]);
 });

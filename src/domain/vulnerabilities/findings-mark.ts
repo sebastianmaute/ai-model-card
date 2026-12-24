@@ -1,5 +1,5 @@
 import { canonicalJson, sha256 } from "../chain";
-import type { FindingState } from "./finding";
+import type { FindingFacts, FindingState } from "./finding";
 
 type Finding = Readonly<{ id: string; state: Pick<FindingState, "status" | "needsAnswer"> }>;
 
@@ -13,5 +13,17 @@ export const openFindings = (findings: readonly Finding[]): string[] =>
     .map(({ id }) => id)
     .toSorted();
 
-/** Changes when the open findings do. Shows whether an approver has seen the current ones. */
-export const findingsMark = (findings: readonly Finding[]): string => sha256(canonicalJson(openFindings(findings)));
+type SeenFinding = Finding &
+  Pick<FindingFacts, "severity" | "isExploited"> &
+  Readonly<{ state: Pick<FindingState, "hasChanged"> }>;
+
+/** Changes with everything that an approver has to know: which findings are open or got worse, and how bad they are. */
+export const findingsMark = (findings: readonly SeenFinding[]): string =>
+  sha256(
+    canonicalJson(
+      findings
+        .filter((finding) => isOpen(finding) || finding.state.hasChanged)
+        .map(({ id, severity, isExploited }) => [id, severity, isExploited].join(" "))
+        .toSorted(),
+    ),
+  );

@@ -2,14 +2,14 @@ import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { users } from "@/db/auth-schema";
 import type { Db, Tx } from "@/db/client";
-import { historyEntries, modelVersions } from "@/db/schema";
+import { historyEntries, modelVersions, type CardSnapshot } from "@/db/schema";
 import { SECTIONS, missingSections } from "@/domain/card";
 import { InvalidTransition, NotFound, StaleEdit, ValidationFailed } from "@/domain/errors";
 import { check, type Action, type Actor } from "@/domain/lifecycle";
 import { findingsMark, openFindings } from "@/domain/vulnerabilities/findings-mark";
 import { cardHash } from "@/domain/version-state";
 import { storedListHash } from "./component-rows";
-import { listFindings } from "./finding-queries";
+import { listFindings, summaryFor } from "./finding-queries";
 import { record, type NewHistoryEntry } from "./history";
 import { parseId, parseInput, text } from "./input";
 import { factsOf, getVersion, type VersionDetail } from "./registry";
@@ -109,17 +109,24 @@ async function requireSubmittedCard(tx: Tx, version: VersionDetail): Promise<voi
   }
 }
 
-/** Which serious findings are open. Refuses if the approver has seen a page with other ones. */
+/** Which serious findings are open, and how far the version was checked. Refuses if the approver has seen a page with other ones. */
 async function requireSeenFindings(
   tx: Tx,
   { id, components }: VersionDetail,
   seenFindings: string,
-): Promise<{ openFindings?: readonly string[] }> {
+): Promise<Pick<NonNullable<CardSnapshot["approval"]>, "openFindings" | "check">> {
   const list = await listFindings(tx, id);
   if (findingsMark(list) !== seenFindings) {
     throw new StaleEdit("The vulnerabilities of this version have changed since you opened it. Reload the page and try again.");
   }
-  return components || list.length > 0 ? { openFindings: openFindings(list) } : {};
+  if (!components && list.length === 0) return {};
+  // Only facts are used here, so it does not matter whether checks are switched on.
+  const summary = await summaryFor(tx, id, { isSwitchedOn: true, now: new Date() });
+  const { checkedAt, notChecked } = summary;
+  return {
+    openFindings: openFindings(list),
+    check: { checkedAt: checkedAt?.toISOString() ?? null, components: summary.components, notChecked },
+  };
 }
 
 async function nameOf(tx: Tx, userId: string): Promise<string> {
