@@ -11,6 +11,7 @@ export function snapshotOf(version: VersionDetail): CardSnapshot {
     risk: version.risk,
     label: version.label,
     model: { name, origin, provider, ownerId },
+    ...(version.components ? { components: version.components } : {}),
   };
 }
 

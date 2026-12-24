@@ -17,6 +17,10 @@ export type Component = Readonly<{
   isInternal: boolean;
 }>;
 
+/** Why a component cannot be checked. "release" means that the source does not know the Linux release. */
+export const SKIP_REASONS = ["type", "version", "source_package", "release", "internal"] as const;
+export type SkipReason = (typeof SKIP_REASONS)[number];
+
 export const MAX_COMPONENTS = 5_000;
 export const MAX_NAME_LENGTH = 300;
 export const MAX_VERSION_LENGTH = 200;

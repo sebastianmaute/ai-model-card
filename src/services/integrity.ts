@@ -6,6 +6,7 @@ import { PermissionDenied } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
 import { differences, stateAfter, type VersionState } from "@/domain/version-state";
 import { checkAnchors, readAnchors, type AnchoredEntry } from "./anchors";
+import { listHashes } from "./component-rows";
 import { contentOf } from "./history";
 import { listVersions, type VersionDetail } from "./registry";
 import { recordOf } from "./snapshot";
@@ -23,9 +24,10 @@ type Options = Readonly<{
   saved?: ChainPosition;
 }>;
 
-function compare(version: VersionDetail, expected: VersionState | undefined): string[] {
+function compare(version: VersionDetail, expected: VersionState | undefined, listHash: string | null): string[] {
   if (!expected) return [`Version ${version.id} has no history.`];
-  const wrong = differences(recordOf(version), expected);
+  const isSameList = listHash === (version.components?.hash ?? null);
+  const wrong = [...differences(recordOf(version), expected), ...(isSameList ? [] : ["component list"])];
   const { violations } = expected;
   return [
     ...(wrong.length > 0 ? [`Version ${version.id} does not match its history: ${wrong.join(", ")}.`] : []),
@@ -47,7 +49,10 @@ async function checkVersions(
   let afterId: string | null = null;
   for (;;) {
     const versions: VersionDetail[] = await listVersions(db, afterId, batchSize);
-    problems.push(...versions.flatMap((version) => compare(version, states.get(version.id))));
+    const hashes = await listHashes(db, versions.map(({ id }) => id));
+    problems.push(
+      ...versions.flatMap((version) => compare(version, states.get(version.id), hashes.get(version.id) ?? null)),
+    );
     if (versions.length < batchSize) return problems;
     afterId = versions[versions.length - 1].id;
   }

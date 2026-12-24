@@ -1,12 +1,14 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   date,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   unique,
   uniqueIndex,
@@ -14,6 +16,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { Card } from "@/domain/card";
 import type { Details } from "@/domain/details";
+import { SKIP_REASONS } from "@/domain/vulnerabilities/component";
 import { ORIGINS, RISKS, STORED_STATUSES, type Action, type Origin, type Risk, type Role } from "@/domain/lifecycle";
 import { users } from "./auth-schema";
 import { oneOf, time } from "./columns";
@@ -25,9 +28,13 @@ export type CardSnapshot = Card &
     risk: Risk;
     label: string;
     model: Readonly<{ name: string; origin: Origin; provider: string | null; ownerId: string }>;
+    /** Only if there is a component list, so that older snapshots stay the same. */
+    components?: Readonly<{ hash: string; count: number }>;
     /** Only in approvals. */
     approval?: Readonly<{ expiresOn: string; approvedAt: string; approverName: string }>;
   }>;
+/** The file that a component list was read from. The file itself is not stored. */
+export type ComponentFile = Readonly<{ name: string; sha256: string; uploadedAt: string }>;
 /** What an account looked like after a change. Never contains a password. */
 export type AccountSnapshot = Readonly<{ role: Role; isActive: boolean }>;
 
@@ -93,6 +100,12 @@ export const modelVersions = pgTable(
     approvedAt: time("approved_at"),
     expiresOn: date("expires_on", { mode: "string" }),
     conditions: text("conditions"),
+    /** Both empty if there is no component list. */
+    componentHash: text("component_hash"),
+    componentCount: integer("component_count"),
+    componentFile: jsonb("component_file").$type<ComponentFile>(),
+    /** The last time a source answered. */
+    vulnerabilitiesCheckedAt: time("vulnerabilities_checked_at"),
     createdAt: time("created_at").notNull(),
   },
   (t) => [
@@ -104,6 +117,31 @@ export const modelVersions = pgTable(
       "model_versions_approval_complete",
       sql`${t.status} <> 'approved' OR (${t.expiresOn} IS NOT NULL AND ${t.approverId} IS NOT NULL AND ${t.approvedAt} IS NOT NULL)`,
     ),
+  ],
+);
+
+/** The software that a version runs with. */
+export const versionComponents = pgTable(
+  "version_components",
+  {
+    versionId: uuid("version_id")
+      .notNull()
+      .references(() => modelVersions.id),
+    key: text("key").notNull(),
+    type: text("type").notNull(),
+    name: text("name").notNull(),
+    version: text("version").notNull(),
+    release: text("release"),
+    sourceName: text("source_name"),
+    sourceVersion: text("source_version"),
+    isInternal: boolean("is_internal").notNull(),
+    /** Set by the last check. Both are empty before the first one. */
+    checkedAt: time("checked_at"),
+    skipReason: text("skip_reason", { enum: SKIP_REASONS }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.versionId, t.key] }),
+    check("version_components_skip_reason_known", oneOf(t.skipReason, SKIP_REASONS)),
   ],
 );
 

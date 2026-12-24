@@ -7,6 +7,7 @@ import { SECTIONS, missingSections } from "@/domain/card";
 import { InvalidTransition, NotFound, StaleEdit, ValidationFailed } from "@/domain/errors";
 import { check, type Action, type Actor } from "@/domain/lifecycle";
 import { cardHash } from "@/domain/version-state";
+import { storedListHash } from "./component-rows";
 import { record, type NewHistoryEntry } from "./history";
 import { parseId, parseInput, text } from "./input";
 import { factsOf, getVersion, type VersionDetail } from "./registry";
@@ -98,7 +99,8 @@ async function requireSubmittedCard(tx: Tx, version: VersionDetail): Promise<voi
     .where(and(eq(historyEntries.versionId, version.id), eq(historyEntries.action, "submit")))
     .orderBy(desc(historyEntries.seq))
     .limit(1);
-  if (!submission || cardHash(submission.snapshot) !== cardHash(snapshotOf(version))) {
+  const isSameList = (await storedListHash(tx, version.id)) === (version.components?.hash ?? null);
+  if (!submission || !isSameList || cardHash(submission.snapshot) !== cardHash(snapshotOf(version))) {
     throw new InvalidTransition(
       "This card is not the one that was submitted, so it cannot be approved. Please tell an admin: the database may have been changed directly.",
     );

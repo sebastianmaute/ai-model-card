@@ -18,6 +18,9 @@ export function sampleVersion(over: Partial<VersionDetail> = {}): VersionDetail 
     approvedAt: new Date("2027-01-10T09:30:00Z"),
     expiresOn: "2027-12-31",
     conditions: "internal data only",
+    components: null,
+    componentFile: null,
+    checkedAt: null,
     createdAt: new Date("2027-01-05T08:00:00Z"),
     model: {
       id: "9a1c7e44-51d3-4f0b-8b0a-5e2d1c3b4a55",

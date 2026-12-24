@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { users } from "@/db/auth-schema";
 import type { Db, DbOrTx } from "@/db/client";
-import { historyEntries, models, modelVersions } from "@/db/schema";
+import { historyEntries, models, modelVersions, type ComponentFile } from "@/db/schema";
 import { SECTIONS, type Card, type SectionKey } from "@/domain/card";
 import { isWebAddress, type Details } from "@/domain/details";
 import { InvalidTransition, NotFound, PermissionDenied, StaleEdit, ValidationFailed } from "@/domain/errors";
@@ -17,6 +17,7 @@ import {
   type StoredStatus,
   type VersionFacts,
 } from "@/domain/lifecycle";
+import { copyComponents } from "./component-rows";
 import { record } from "./history";
 import { parseId, parseInput, text, violatedUniqueRule } from "./input";
 
@@ -94,6 +95,10 @@ export type VersionDetail = Readonly<{
   approvedAt: Date | null;
   expiresOn: string | null;
   conditions: string | null;
+  components: Readonly<{ hash: string; count: number }> | null;
+  componentFile: ComponentFile | null;
+  /** The last time a source was asked about the components. */
+  checkedAt: Date | null;
   createdAt: Date;
   model: Readonly<{
     id: string;
@@ -164,7 +169,7 @@ export async function createModel(
   }
 }
 
-/** Starts a draft from the card, details and risk of the model's newest version. */
+/** Starts a draft from the card, details, risk and component list of the model's newest version. */
 export async function createVersion(db: Db, actor: Actor, modelId: string, newLabel: string): Promise<string> {
   const id = parseId(modelId);
   try {
@@ -178,7 +183,9 @@ export async function createVersion(db: Db, actor: Actor, modelId: string, newLa
         .from(modelVersions)
         .where(eq(modelVersions.modelId, id))
         .orderBy(desc(modelVersions.createdAt))
-        .limit(1);
+        .limit(1)
+        // Its component list must not change between reading it and copying it.
+        .for("no key update");
       // Always later than the previous version, so that "newest" is never a tie.
       const createdAt = new Date(Math.max(Date.now(), latest.createdAt.getTime() + 1));
       const [{ versionId }] = await tx
@@ -190,9 +197,13 @@ export async function createVersion(db: Db, actor: Actor, modelId: string, newLa
           label: input.label,
           risk: latest.risk,
           status: "draft",
+          componentHash: latest.componentHash,
+          componentCount: latest.componentCount,
+          componentFile: latest.componentFile,
           createdAt,
         })
         .returning({ versionId: modelVersions.id });
+      await copyComponents(tx, latest.id, versionId);
       await record(tx, { action: "create", actorId: actor.id, modelId: id, versionId });
       return versionId;
     });
@@ -262,6 +273,10 @@ const toDetail = ({ version, model, ownerName, approverName }: VersionRow): Vers
   approvedAt: version.approvedAt,
   expiresOn: version.expiresOn,
   conditions: version.conditions,
+  components:
+    version.componentHash === null ? null : { hash: version.componentHash, count: version.componentCount ?? 0 },
+  componentFile: version.componentFile,
+  checkedAt: version.vulnerabilitiesCheckedAt,
   createdAt: version.createdAt,
   model: { ...model, ownerName },
 });
