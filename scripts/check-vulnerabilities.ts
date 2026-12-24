@@ -34,10 +34,11 @@ async function main(): Promise<void> {
   const { db, pool } = createDb(DATABASE_URL);
   try {
     const settings = { privatePackages: VULNERABILITY_PRIVATE_PACKAGES };
-    const { versions, findings, problems } = await checkVulnerabilities(db, osvSource(addresses), settings);
+    const { versions, findings, refused, problems } = await checkVulnerabilities(db, osvSource(addresses), settings);
     for (const problem of problems) console.error(problem);
     if (problems.length > 0) console.error("Nothing was changed. Earlier findings stay as they are.");
     else console.log(`${counted(versions, "version")} checked, ${counted(findings, "finding")}.`);
+    if (refused.length > 0) console.log(`OSV refused these packages, so they count as not checked: ${refused.join(", ")}`);
     process.exitCode = problems.length === 0 ? 0 : 1;
   } finally {
     await pool.end();

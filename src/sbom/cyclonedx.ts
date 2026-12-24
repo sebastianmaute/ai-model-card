@@ -1,3 +1,4 @@
+import { INTERNAL_PROPERTY } from "@/domain/vulnerabilities/component";
 import { fieldsOf, listOf, textOf, textOrNull, type Fields } from "@/lib/json-fields";
 import type { Entry } from "./package-url";
 
@@ -40,6 +41,11 @@ function isPackage(component: Fields): boolean {
   return !OTHER_TYPES.includes(type) && !(type === "application" && isTrivyFile);
 }
 
+const isInternal = (component: Fields): boolean =>
+  listOf(component.properties)
+    .map(fieldsOf)
+    .some(({ name, value }) => name === INTERNAL_PROPERTY && value === "true");
+
 const placesOf = (component: Fields): string[] =>
   listOf(component.externalReferences)
     .map(fieldsOf)
@@ -61,11 +67,13 @@ export function readCycloneDx(document: Fields): Entry[] {
     const nested = listOf(component.components);
     entries.push({
       name: textOf(component.name),
+      group: textOf(component.group),
       version: textOf(component.version),
       address: textOrNull(component.purl),
       source: sourceOf(component),
       places: placesOf(component),
       isPackage: isPackage(component),
+      isInternal: isInternal(component),
     });
     for (let i = nested.length - 1; i >= 0; i -= 1) waiting.push(nested[i]);
   }

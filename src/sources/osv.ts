@@ -1,16 +1,20 @@
 import { z } from "zod";
-import { lookupKey, type Lookup } from "@/domain/vulnerabilities/lookup";
+import { lookupKey, spellingsOf, type Lookup } from "@/domain/vulnerabilities/lookup";
+import { ServiceError } from "@/lib/fetch-bytes";
 import { fieldsOf } from "@/lib/json-fields";
 import { advisoriesOf, isId, readAdvisory, type OsvAdvisory } from "./advisory";
 import { KEV_ADDRESS, readExploited } from "./kev";
 import { RETRY_DELAYS, requestJson, unreadable, type RetryDelays } from "./request";
-import type { SourceAnswer, VulnerabilitySource } from "./source";
+import { SourceError, type Advisory, type SourceAnswer, type VulnerabilitySource } from "./source";
 
 const SERVICE = "OSV";
 /** OSV allows 1,000. */
 const BATCH_SIZE = 500;
 const MAX_ROUNDS = 100;
 const PARALLEL_REQUESTS = 8;
+const BAD_REQUEST = 400;
+/** With more, the service itself has probably changed. */
+const MAX_REFUSED = 20;
 
 const batchAnswer = z.object({
   results: z.array(
@@ -53,15 +57,39 @@ async function askBatch(ask: Ask, questions: readonly Question[], found: Map<str
   });
 }
 
-async function findIds(ask: Ask, lookups: readonly Lookup[]): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
-  const found = new Map<string, Set<string>>();
+const isRefusal = (error: unknown): boolean =>
+  error instanceof SourceError && error.cause instanceof ServiceError && error.cause.status === BAD_REQUEST;
+
+type Found = Readonly<{ ids: Map<string, Set<string>>; refused: Set<string> }>;
+
+/** OSV refuses a whole batch because of one question, so the halves are asked again until only that one is left. */
+async function askInParts(ask: Ask, questions: readonly Question[], found: Found): Promise<Question[]> {
+  try {
+    return await askBatch(ask, questions, found.ids);
+  } catch (error) {
+    if (!isRefusal(error)) throw error;
+    if (questions.length > 1) {
+      const middle = Math.ceil(questions.length / 2);
+      const first = await askInParts(ask, questions.slice(0, middle), found);
+      return [...first, ...(await askInParts(ask, questions.slice(middle), found))];
+    }
+    found.refused.add(lookupKey(questions[0].lookup));
+    if (found.refused.size > MAX_REFUSED) throw error;
+    return [];
+  }
+}
+
+async function findIds(ask: Ask, lookups: readonly Lookup[]): Promise<Found> {
+  const found: Found = { ids: new Map(), refused: new Set() };
   let questions: Question[] = lookups.map((lookup) => ({ lookup }));
   for (let round = 0; questions.length > 0; round += 1) {
     if (round === MAX_ROUNDS) throw unreadable(SERVICE);
     const next: Question[] = [];
-    for (const batch of chunksOf(questions, BATCH_SIZE)) next.push(...(await askBatch(ask, batch, found)));
+    for (const batch of chunksOf(questions, BATCH_SIZE)) next.push(...(await askInParts(ask, batch, found)));
     questions = next;
   }
+  // If nothing at all was accepted, the packages are not the reason.
+  if (found.refused.size === lookups.length) throw new SourceError(`${SERVICE} answered with status ${BAD_REQUEST}.`);
   return found;
 }
 
@@ -92,13 +120,6 @@ const releaseTest = (ecosystem: string): Lookup => ({
   version: ecosystem.startsWith("Alpine") ? "1.0.0-r0" : "1.0.0-1",
 });
 
-/** OSV tells "Lodash" and "lodash" apart in these, and answers the wrong one with "nothing found". */
-const CASE_SENSITIVE = ["npm", "Go", "RubyGems"];
-
-/** Files and people do not always write names as OSV does, and most of the real ones are in lower case. */
-const spellingsOf = (lookup: Lookup): Lookup[] =>
-  CASE_SENSITIVE.includes(lookup.ecosystem) ? distinct([lookup, { ...lookup, name: lookup.name.toLowerCase() }]) : [lookup];
-
 const distinct = (lookups: readonly Lookup[]): Lookup[] => [
   ...new Map(lookups.map((lookup) => [lookupKey(lookup), lookup])).values(),
 ];
@@ -110,18 +131,19 @@ async function find(lookups: readonly Lookup[], addresses: Addresses, delays: Re
   const tests = [...new Set(wanted.filter(isLinux).map(({ ecosystem }) => ecosystem))].map(releaseTest);
   const found = await findIds(ask, distinct([...wanted.flatMap(spellingsOf), ...tests]));
   const idsFor = (lookup: Lookup): string[] => [
-    ...new Set(spellingsOf(lookup).flatMap((spelling) => [...(found.get(lookupKey(spelling)) ?? [])])),
+    ...new Set(spellingsOf(lookup).flatMap((spelling) => [...(found.ids.get(lookupKey(spelling)) ?? [])])),
   ];
+  const isRefused = (lookup: Lookup): boolean => spellingsOf(lookup).some((spelling) => found.refused.has(lookupKey(spelling)));
   const unknownReleases = new Set(tests.filter((test) => idsFor(test).length === 0).map(({ ecosystem }) => ecosystem));
   const advisories = await readAdvisories(ask, [...new Set(wanted.flatMap(idsFor))]);
   const exploited = await readExploited(addresses.kev, delays);
   return new Map(
-    wanted.map((lookup) => {
+    wanted.map((lookup): [string, readonly Advisory[] | "unknown" | "refused"] => {
+      const key = lookupKey(lookup);
+      if (isRefused(lookup)) return [key, "refused"];
+      if (unknownReleases.has(lookup.ecosystem)) return [key, "unknown"];
       const list = idsFor(lookup).flatMap((id) => advisories.get(id) ?? []);
-      return [
-        lookupKey(lookup),
-        unknownReleases.has(lookup.ecosystem) ? "unknown" : advisoriesOf(list, lookup, exploited),
-      ] as const;
+      return [key, advisoriesOf(list, lookup, exploited)];
     }),
   );
 }

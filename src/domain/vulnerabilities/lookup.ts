@@ -58,4 +58,13 @@ export function lookupOf(
   return { lookup: { ecosystem: ECOSYSTEMS[type as EcosystemType], name, version: asked } };
 }
 
+/** OSV tells "Lodash" and "lodash" apart in these, and answers the wrong one with "nothing found". */
+const CASE_SENSITIVE = ["npm", "Go", "RubyGems"];
+
+/** Files and people do not always write names as OSV does, and most of the real ones are in lower case. */
+export function spellingsOf(lookup: Lookup): readonly Lookup[] {
+  const name = lookup.name.toLowerCase();
+  return CASE_SENSITIVE.includes(lookup.ecosystem) && name !== lookup.name ? [lookup, { ...lookup, name }] : [lookup];
+}
+
 export const lookupKey = ({ ecosystem, name, version }: Lookup): string => canonicalJson([ecosystem, name, version]);

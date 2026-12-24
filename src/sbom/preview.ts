@@ -1,5 +1,5 @@
 import { SKIP_REASONS, type SkipReason } from "@/domain/vulnerabilities/component";
-import { lookupOf } from "@/domain/vulnerabilities/lookup";
+import { lookupOf, spellingsOf } from "@/domain/vulnerabilities/lookup";
 import type { Ignored } from "./package-url";
 import type { SbomContent } from "./read";
 
@@ -16,7 +16,9 @@ export type SbomPreview = Readonly<{
 export function previewOf({ components, ignored }: SbomContent, privatePackages: readonly string[]): SbomPreview {
   const results = components.map((component) => ({ name: component.name, result: lookupOf(component, privatePackages) }));
   const sent = results.flatMap(({ result }) =>
-    "lookup" in result ? `${result.lookup.ecosystem}: ${result.lookup.name} ${result.lookup.version}` : [],
+    "lookup" in result
+      ? spellingsOf(result.lookup).map(({ ecosystem, name, version }) => `${ecosystem}: ${name} ${version}`)
+      : [],
   );
   const skipped = SKIP_REASONS.map((reason) => {
     const names = results.flatMap(({ name, result }) => ("skipped" in result && result.skipped === reason ? name : []));

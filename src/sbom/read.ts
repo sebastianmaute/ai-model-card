@@ -57,14 +57,14 @@ function entriesOf(document: Fields): { entries: Entry[]; product: string | null
 const NO_NAME = "(no name)";
 
 /** Stands for a package that nobody can look up. It stays in the list, so that the version is not called clean. */
-const unidentified = ({ name, version }: Entry): Component => ({
+const unidentified = ({ name, version, isInternal = false }: Entry): Component => ({
   type: "",
   name: shortText(name, MAX_NAME_LENGTH) || NO_NAME,
   version: shortText(version, MAX_VERSION_LENGTH),
   release: null,
   sourceName: null,
   sourceVersion: null,
-  isInternal: false,
+  isInternal,
 });
 
 /** An entry with a package address is always a package. Without name and address, there is nothing to list. */

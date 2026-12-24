@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { parseDatasets } from "@/domain/details";
-import { componentKey } from "@/domain/vulnerabilities/component";
+import { INTERNAL_PROPERTY, componentKey } from "@/domain/vulnerabilities/component";
 import type { Answer, FindingStatus } from "@/domain/vulnerabilities/finding";
 import { ANSWER_LABELS } from "@/lib/labels";
 import { addressOf } from "@/sbom/package-url";
@@ -87,6 +87,7 @@ const packagesOf = ({ components }: ExportData) =>
       name: component.name,
       ...(component.version && { version: component.version }),
       ...(address && { purl: address }),
+      ...(component.isInternal && { properties: [{ name: INTERNAL_PROPERTY, value: "true" }] }),
     };
   });
 

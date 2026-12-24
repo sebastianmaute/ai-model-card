@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Component } from "@/domain/vulnerabilities/component";
-import { lookupKey, lookupOf } from "@/domain/vulnerabilities/lookup";
+import { lookupKey, lookupOf, spellingsOf } from "@/domain/vulnerabilities/lookup";
 
 const component = (over: Partial<Component> = {}): Component => ({
   type: "pypi",
@@ -99,4 +99,11 @@ test("local versions of PyPI are looked up as the version that they were built f
   const versionOf = (one: Partial<Component>) => lookupOf(component(one), []);
   expect(versionOf({ version: "2.6.0+cu124" })).toMatchObject({ lookup: { version: "2.6.0" } });
   expect(versionOf({ type: "npm", version: "1.0.0+build" })).toMatchObject({ lookup: { version: "1.0.0+build" } });
+});
+
+test("only where a source tells them apart, the lower-case spelling is asked for too", () => {
+  const namesFor = (ecosystem: string, name: string) => spellingsOf({ ecosystem, name, version: "1" }).map((lookup) => lookup.name);
+  for (const ecosystem of ["npm", "Go", "RubyGems"]) expect(namesFor(ecosystem, "Rack")).toEqual(["Rack", "rack"]);
+  expect(namesFor("npm", "rack")).toEqual(["rack"]);
+  expect(namesFor("NuGet", "Rack")).toEqual(["Rack"]);
 });

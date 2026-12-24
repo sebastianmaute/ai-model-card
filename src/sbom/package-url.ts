@@ -11,6 +11,8 @@ const CASE_SENSITIVE_TYPES = ["golang", "npm"];
 /** What a file says about one package, in the same form for every format. */
 export type Entry = Readonly<{
   name: string;
+  /** The first part of the name, if the file has a field of its own for it. */
+  group?: string;
   version: string;
   address: string | null;
   source: Readonly<{ name: string; version: string | null }> | null;
@@ -18,6 +20,8 @@ export type Entry = Readonly<{
   places: readonly string[];
   /** False for files, operating systems and the like, which nobody expects to be checked. */
   isPackage: boolean;
+  /** True if the file itself says so. */
+  isInternal?: boolean;
 }>;
 export type Ignored = Readonly<{ name: string; reason: string }>;
 export type Origin = Readonly<{ isFromSyft: boolean; publicMirrors: readonly string[] }>;
@@ -64,7 +68,9 @@ function versionOf({ type, name, version, qualifiers }: Address, entry: Entry): 
 function nameOf({ type, namespace, name }: Address, entry: Entry): string {
   if (LINUX_TYPES.includes(type)) return name;
   const full = namespace === "" ? name : `${namespace}${type === "maven" ? ":" : "/"}${name}`;
-  return CASE_SENSITIVE_TYPES.includes(type) && entry.name.toLowerCase() === full.toLowerCase() ? entry.name : full;
+  if (!CASE_SENSITIVE_TYPES.includes(type)) return full;
+  const spellings = [entry.name, `${entry.group}/${entry.name}`];
+  return spellings.find((spelling) => spelling.toLowerCase() === full.toLowerCase()) ?? full;
 }
 
 function sourceOf(address: Address, version: string, { source }: Entry, isFromSyft: boolean) {
@@ -102,6 +108,7 @@ export function componentOf(entry: Entry, origin: Origin): Component | null {
     release: LINUX_TYPES.includes(address.type) ? releaseOf(address) : null,
     ...sourceOf(address, version, entry, origin.isFromSyft),
     isInternal:
+      entry.isInternal === true ||
       [repository_url, download_url].some(
         (place) => place !== undefined && !isPublic(address.type, place, origin.publicMirrors),
       ) ||

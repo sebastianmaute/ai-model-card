@@ -10,6 +10,8 @@ export type OsvData = {
   advisories: Record<string, object>;
   releases: string[];
   exploited: string[];
+  /** Names of packages that make OSV refuse the whole request. */
+  refused: string[];
   /** Results per page. */
   pageSize: number;
 };
@@ -20,6 +22,7 @@ export const osvData = (over: Partial<OsvData> = {}): OsvData => ({
   releases: ["Debian:12", "Ubuntu:22.04:LTS", "Alpine:v3.18"],
   exploited: ["CVE-1999-0001"],
   pageSize: 1_000,
+  refused: [],
   ...over,
 });
 
@@ -46,6 +49,8 @@ export const osvService =
   (data: OsvData): Answering =>
   (request) => {
     if (request.path === "/kev.json") return json({ vulnerabilities: data.exploited.map((cveID) => ({ cveID })) });
+    const isRefused = request.path === "/v1/querybatch" && queriesOf(request).some(({ package: { name } }) => data.refused.includes(name));
+    if (isRefused) return { status: 400, body: '{"code":3,"message":"Invalid query"}' };
     if (request.path === "/v1/querybatch") return json({ results: queriesOf(request).map((query) => resultFor(query, data)) });
     const id = decodeURIComponent(request.path.replace("/v1/vulns/", ""));
     return json({ id, summary: `Problem ${id}`, database_specific: { severity: "HIGH" }, ...data.advisories[id] });

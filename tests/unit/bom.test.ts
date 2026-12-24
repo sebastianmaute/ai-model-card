@@ -148,6 +148,7 @@ const lists: [string, ReturnType<typeof about>][] = [
   ["not affected", about([COMPONENT], sampleFinding(answered("not_affected")))],
   ["fixed", about([COMPONENT], sampleFinding(answered("fixed")))],
   ["added by hand", about([], manual)],
+  ["internal package", about([{ ...COMPONENT, isInternal: true }])],
   ["5,000 components", about(many)],
 ];
 
@@ -209,4 +210,15 @@ test("SPDX lists the components as dependencies", () => {
   const names = (dependsOn.to as string[]).map((id) => graph.find(({ spdxId }) => spdxId === id)?.name);
   expect(names).toEqual(["torch", "libssl3"]);
   expect(graph).toContainEqual(expect.objectContaining({ name: "torch", software_packageUrl: "pkg:pypi/torch@2.5.0" }));
+});
+
+test("internal packages are marked, so that nobody sends their names elsewhere", () => {
+  const data = about([COMPONENT, { ...COMPONENT, name: "our-tools", isInternal: true }]);
+  const { components } = JSON.parse(toCycloneDx(data));
+  expect(components[0].properties).toBeUndefined();
+  expect(components[1].properties).toEqual([{ name: "model-card-registry:internal", value: "true" }]);
+  const graph: Record<string, unknown>[] = JSON.parse(toSpdx(data))["@graph"];
+  const commentOf = (name: string) => graph.find((element) => element.name === name)?.comment;
+  expect(commentOf("torch")).toBeUndefined();
+  expect(commentOf("our-tools")).toContain("Internal package");
 });

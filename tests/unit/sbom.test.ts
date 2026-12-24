@@ -113,6 +113,11 @@ test("names are written as in their ecosystem", () => {
   expect(one("pkg:npm/Haraka@2.8.0", [], { name: "Haraka" }).name).toBe("Haraka");
   expect(one("pkg:npm/haraka@2.8.0", [], { name: "Haraka" }).name).toBe("Haraka");
   expect(componentByHand({ type: "npm", name: "Haraka", version: "2.8.0" }).name).toBe("Haraka");
+  // Some tools write the first part of the name into a field of its own.
+  expect(one("pkg:golang/github.com/burntsushi/toml@v1.0.0", [], { group: "github.com/BurntSushi", name: "toml" }).name).toBe(
+    "github.com/BurntSushi/toml",
+  );
+  expect(one("pkg:golang/github.com/x/toml@v1.0.0", [], { group: "github.com/BurntSushi", name: "toml" }).name).toBe("github.com/x/toml");
 });
 
 test("packages from other repositories are internal, unless it is a known public mirror", () => {
@@ -419,4 +424,16 @@ test("packages inside the described product are listed", () => {
   const { components, ignored } = read(cyclonedx([], metadata));
   expect(components).toEqual([component({})]);
   expect(ignored).toEqual([{ name: "app", reason: "The described product itself" }]);
+});
+
+test("a package that an export of this app marks as internal is internal here too", () => {
+  const marked = (value: string) => ({ properties: [{ name: "model-card-registry:internal", value }] });
+  expect(one("pkg:pypi/our-tools@1.0", [], marked("true")).isInternal).toBe(true);
+  expect(one("pkg:pypi/our-tools@1.0", [], marked("false")).isInternal).toBe(false);
+  expect(read(cyclonedx([{ name: "our-tools", version: "1.0", ...marked("true") }])).components[0].isInternal).toBe(true);
+});
+
+test("the preview shows both spellings if both are sent", () => {
+  const components = [component({ type: "npm", name: "Haraka", version: "2.8.0" })];
+  expect(previewOf({ components, ignored: [] }, []).sent).toEqual(["npm: Haraka 2.8.0", "npm: haraka 2.8.0"]);
 });

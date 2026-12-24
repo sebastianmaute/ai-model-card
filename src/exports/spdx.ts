@@ -96,6 +96,7 @@ export function toSpdx(data: ExportData): string {
       name: component.name,
       ...(component.version && { software_packageVersion: component.version }),
       ...(address && { software_packageUrl: address }),
+      ...(component.isInternal && { comment: "Internal package. Do not send its name to outside services." }),
     });
   });
   const relation = (relationshipType: string, to: readonly string[]) =>

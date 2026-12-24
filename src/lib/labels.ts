@@ -33,6 +33,7 @@ export const SKIP_LABELS: Readonly<Record<SkipReason, string>> = {
   source_package: "source package unknown",
   release: "Linux release unknown",
   internal: "internal package",
+  refused: "the source refused the question",
 };
 
 export const ANSWER_LABELS: Readonly<Record<Answer, string>> = {

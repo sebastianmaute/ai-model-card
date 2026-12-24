@@ -23,7 +23,7 @@ async function start(data: Partial<OsvData>, disturb: (request: ReceivedRequest,
 async function advisoriesFor(lookup: Lookup, data: Partial<OsvData>): Promise<readonly Advisory[]> {
   const { source } = await start(data);
   const found = (await source.find([lookup])).get(lookupKey(lookup));
-  if (!found || found === "unknown") throw new Error("expected an answer");
+  if (!found || typeof found === "string") throw new Error("expected an answer");
   return found;
 }
 const forTorch = (advisories: Record<string, object>, over: Partial<OsvData> = {}) =>
@@ -68,7 +68,7 @@ test("many lookups are split into batches, and every page is read", async () => 
   const answer = await source.find(many);
   expect(answer.size).toBe(1_201);
   const found = answer.get(lookupKey(many[7]));
-  expect(found !== "unknown" && found?.map(({ id }) => id).toSorted()).toEqual(["A-1", "A-2", "A-3"]);
+  expect(typeof found !== "string" && found?.map(({ id }) => id).toSorted()).toEqual(["A-1", "A-2", "A-3"]);
   const sizes = requests.filter(({ path }) => path === "/v1/querybatch").map((request) => queriesOf(request).length);
   expect(sizes.toSorted((a, b) => b - a)).toEqual([500, 500, 201, 1, 1]);
 });
@@ -233,5 +233,36 @@ describe("failures", () => {
   test("nobody there", async () => {
     const source = osvSource({ osv: "http://127.0.0.1:9", kev: "http://127.0.0.1:9" }, [0, 0]);
     await expect(source.find([torch])).rejects.toThrow(/^(OSV|CISA) could not be reached\.$/);
+  });
+});
+
+describe("a package that the source refuses", () => {
+  const python = (name: string): Lookup => ({ ecosystem: "PyPI", name, version: "1" });
+  const many = Array.from({ length: 600 }, (_, i) => python(`p${i}`));
+
+  test("does not stop the check of the others", async () => {
+    const { source, requests } = await start({ packages: { "PyPI p599 1": ["A-1"] }, refused: ["p7", "p300"] });
+    const answer = await source.find(many);
+    expect(answer.size).toBe(600);
+    expect([...answer].filter(([, found]) => found === "refused").map(([key]) => key)).toEqual(
+      ["p7", "p300"].map((name) => lookupKey(python(name))),
+    );
+    expect(answer.get(lookupKey(python("p599")))).toMatchObject([{ id: "A-1" }]);
+    expect(answer.get(lookupKey(python("p8")))).toEqual([]);
+    expect(requests.length).toBeLessThan(50);
+  });
+
+  test("counts as refused if only one of its spellings was", async () => {
+    const haraka = { ecosystem: "npm", name: "Haraka", version: "1" };
+    const { source } = await start({ packages: { "npm haraka 1": ["A-1"] }, refused: ["Haraka"] });
+    expect((await source.find([haraka, torch])).get(lookupKey(haraka))).toBe("refused");
+  });
+
+  test("is a failure of the source if there are many, or nothing else", async () => {
+    const few = await start({ refused: ["p1", "p2"] });
+    await expect(few.source.find(many.slice(1, 3))).rejects.toThrow("OSV answered with status 400.");
+    const most = await start({ refused: many.slice(0, 100).map(({ name }) => name) });
+    await expect(most.source.find(many)).rejects.toThrow("OSV answered with status 400.");
+    expect(most.requests.length).toBeLessThan(500);
   });
 });

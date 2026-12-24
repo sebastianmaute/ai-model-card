@@ -16,8 +16,11 @@ export type Advisory = Readonly<{
   url: string;
 }>;
 
-/** One entry for every lookup, by `lookupKey`. "unknown" means that the source cannot say anything about it. */
-export type SourceAnswer = ReadonlyMap<string, readonly Advisory[] | "unknown">;
+/**
+ * One entry for every lookup, by `lookupKey`. "unknown" means that the source cannot say anything about it,
+ * and "refused" that it does not accept the question.
+ */
+export type SourceAnswer = ReadonlyMap<string, readonly Advisory[] | "unknown" | "refused">;
 
 /** Where findings come from. A scanner import would be another one. */
 export interface VulnerabilitySource {

@@ -85,6 +85,13 @@
       "when": 1798138830891,
       "tag": "0011_history_starts_at_one",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798143225353,
+      "tag": "0012_refused_packages",
+      "breakpoints": true
     }
   ]
 }

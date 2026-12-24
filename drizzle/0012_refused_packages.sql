@@ -1,0 +1,2 @@
+ALTER TABLE "version_components" DROP CONSTRAINT "version_components_skip_reason_known";--> statement-breakpoint
+ALTER TABLE "version_components" ADD CONSTRAINT "version_components_skip_reason_known" CHECK ("version_components"."skip_reason" IN ('address', 'type', 'version', 'source_package', 'release', 'internal', 'refused'));

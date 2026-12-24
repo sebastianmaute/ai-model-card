@@ -17,9 +17,12 @@ export type Component = Readonly<{
   isInternal: boolean;
 }>;
 
-/** Why a component cannot be checked. "address" means that nobody can tell which package it is. "release" means that the source does not know the Linux release. */
-export const SKIP_REASONS = ["address", "type", "version", "source_package", "release", "internal"] as const;
+/** Why a component cannot be checked. "address" means that nobody can tell which package it is. "release" means that the source does not know the Linux release, and "refused" that it does not accept the question. */
+export const SKIP_REASONS = ["address", "type", "version", "source_package", "release", "internal", "refused"] as const;
 export type SkipReason = (typeof SKIP_REASONS)[number];
+
+/** Marks internal packages in our CycloneDX exports, and in files that are read. */
+export const INTERNAL_PROPERTY = "model-card-registry:internal";
 
 export const MAX_COMPONENTS = 5_000;
 export const MAX_NAME_LENGTH = 300;
