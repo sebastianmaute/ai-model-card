@@ -6,8 +6,8 @@ import { ECOSYSTEMS, type EcosystemType } from "./ecosystems";
 export type Lookup = Readonly<{ ecosystem: string; name: string; version: string }>;
 
 const EXACT_VERSION = /^v?\d[0-9A-Za-z.+~:_!-]*$/;
-/** "4.x", and "1.+" as Gradle writes it. */
-const WILDCARD = /(?:^|\.)x(?:\.|$)|\+$/i;
+/** "4.x", "2.x-dev" for a branch in Composer, and "1.+" as Gradle writes it. */
+const WILDCARD = /(?:^|\.)x(?:[.+-]|$)|\+$/i;
 
 /** A source also answers "latest" or "4.x", but not with what the user meant. */
 export const isExactVersion = (version: string): boolean => EXACT_VERSION.test(version) && !WILDCARD.test(version);

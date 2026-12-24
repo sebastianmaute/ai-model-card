@@ -76,6 +76,7 @@ test("many lookups are split into batches, and every page is read", async () => 
 test.each([
   ["npm", "Lodash", "lodash"],
   ["npm", "Haraka", "Haraka"],
+  ["RubyGems", "Rack", "rack"],
   ["Go", "GitHub.com/gin-gonic/gin", "github.com/gin-gonic/gin"],
   ["Go", "github.com/BurntSushi/toml", "github.com/BurntSushi/toml"],
 ])("%s package %s is found although the source only knows %s", async (ecosystem, name, known) => {

@@ -54,7 +54,7 @@ describe("skipped", () => {
     ["internal", component({ isInternal: true, type: "rpm", version: "" })],
   ])("%s", (skipped, one) => expect(lookupOf(one, [])).toEqual({ skipped }));
 
-  test.each(["latest", "^4.17.0", ">=1", "4.x", "4.X.1", "*", "(devel)", "1,2", "1 2", "dev-main", "file:../x", "1.0;", "1.+", "1+", "1.2.+"])(
+  test.each(["latest", "^4.17.0", ">=1", "4.x", "4.X.1", "2.x-dev", "8.0.x-dev", "2.x+1", "*", "(devel)", "1,2", "1 2", "dev-main", "file:../x", "1.0;", "1.+", "1+", "1.2.+"])(
     "version %s is not exact",
     (version) => expect(lookupOf(component({ version }), [])).toEqual({ skipped: "version" }),
   );

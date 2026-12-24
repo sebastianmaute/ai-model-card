@@ -93,7 +93,7 @@ const releaseTest = (ecosystem: string): Lookup => ({
 });
 
 /** OSV tells "Lodash" and "lodash" apart in these, and answers the wrong one with "nothing found". */
-const CASE_SENSITIVE = ["npm", "Go"];
+const CASE_SENSITIVE = ["npm", "Go", "RubyGems"];
 
 /** Files and people do not always write names as OSV does, and most of the real ones are in lower case. */
 const spellingsOf = (lookup: Lookup): Lookup[] =>

@@ -29,6 +29,13 @@ const PACKAGE_FILE = /\.(?:tgz|tar\.(?:gz|bz2|xz)|zip|whl|egg|jar|war|aar|pom|cr
 /** The short form of SSH addresses: "git@host:path" */
 const SHORT_SSH = /^[\w.-]+@([\w.-]+):(?!\/\/)/;
 
+/** Maven writes the kind of the repository in front: "scm:git:ssh://host/path" */
+const SCM_PREFIX = /^scm:[a-z]+:/i;
+/** Home pages never look like this, so the package comes from a repository with a login. */
+const SSH = /^(?:git\+)?ssh:\/\//i;
+/** File shares, drives and folders. */
+const LOCAL_PATH = /^(?:\\\\|\/|~\/|\.{1,2}[\\/]|[a-z]:[\\/])/i;
+
 type Place = Readonly<{ host: string; path: string }>;
 
 /** Reads "https://host/path" and "host/path". Null if it is neither. */
@@ -61,11 +68,11 @@ export function isPublicCode(address: string, publicMirrors: readonly string[]):
 
 /**
  * For download and source code addresses. Tools also write home pages there, so an unknown host proves nothing.
- * Only what is clearly inside a private network, a company's own repository or a package file elsewhere counts.
+ * Only what is clearly inside a private network, a company's own repository, reached by SSH or a package file elsewhere counts.
  */
 export function isInternalPlace(type: string, stated: string, publicMirrors: readonly string[]): boolean {
-  if (/^file:/i.test(stated)) return true;
-  const address = stated.replace(SHORT_SSH, "ssh://$1/");
+  if (/^file:/i.test(stated) || LOCAL_PATH.test(stated)) return true;
+  const address = stated.replace(SCM_PREFIX, "").replace(SHORT_SSH, "ssh://$1/");
   if (!address.includes("://")) return false;
   const place = placeOf(address);
   if (!place || isPublic(type, address, publicMirrors)) return false;
@@ -74,6 +81,6 @@ export function isInternalPlace(type: string, stated: string, publicMirrors: rea
     !host.includes(".") ||
     [IP_ADDRESS, INTERNAL_ENDING, COMPANY_REGISTRIES].some((pattern) => pattern.test(host)) ||
     REPOSITORY_PATH.test(`${place.path}/`) ||
-    (PACKAGE_FILE.test(place.path) && !PUBLIC_CODE_HOSTS.includes(host))
+    ((SSH.test(address) || PACKAGE_FILE.test(place.path)) && !PUBLIC_CODE_HOSTS.includes(host))
   );
 }
