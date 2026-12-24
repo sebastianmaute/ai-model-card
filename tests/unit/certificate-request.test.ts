@@ -15,7 +15,6 @@ import { createCa, daysFromNow } from "../certificate-authority";
 const NAME = "Model Card Registry";
 const newKey = (): KeyObject => generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
 const key = newKey();
-const now = new Date();
 
 const derOf = (pem: string): Buffer => Buffer.from(pem.replaceAll(/-----[A-Z ]+-----|\s/g, ""), "base64");
 const hasOpenssl = spawnSync("openssl", ["version"]).status === 0;
@@ -68,7 +67,7 @@ describe("certificate file", () => {
     const issuing = await root.createAuthority("Test Issuing CA");
     const own = await issuing.certify(NAME, key);
     const text = `\ufeffBag Attributes\n${own}\nissuer=x\n${issuing.pem}${root.pem}end`.replaceAll("\n", "\r\n");
-    const certificates = checkCertificates(text, key, now);
+    const certificates = checkCertificates(text, key, new Date());
     expect(certificates).toHaveLength(3);
     expect(describeCertificate(certificates[0])).toEqual({ name: NAME, issuer: "Test Issuing CA", expires: expect.any(Date) });
   });
@@ -116,7 +115,7 @@ describe("certificate file", () => {
     ["too large", "This file is too large.", async () => `${await (await createCa()).certify(NAME, key)}${"x".repeat(100_000)}`],
   ])("refused: %s", async (_name, message, makeFile) => {
     const text = await makeFile();
-    expect(() => checkCertificates(text, key, now)).toThrow(new CertificateError(message));
+    expect(() => checkCertificates(text, key, new Date())).toThrow(new CertificateError(message));
   });
 });
 
