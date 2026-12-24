@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // CLAUDE.md is written by hand. Without these two settings, "next dev" adds its own files.
   agentRules: false,
+  // Send titles with the page for every browser. Otherwise a page has no title for a moment whenever something is saved.
+  htmlLimitedBots: /.*/,
   // pdfkit reads its own data files, which bundling would break.
   serverExternalPackages: ["pdfkit"],
   outputFileTracingIncludes: { "/versions/*/export/*": ["./assets/**"] },

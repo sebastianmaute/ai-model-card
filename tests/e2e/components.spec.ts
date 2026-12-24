@@ -102,3 +102,22 @@ test("the preview always belongs to the chosen file", async ({ openAs }) => {
   await expect(page.getByRole("region", { name: "Preview" })).toBeVisible();
   await expect(file).toBeEnabled();
 });
+
+test("the page keeps its title while a change is saved", async ({ openAs }) => {
+  const page = await openAs("model_owner");
+  await page.goto(`/versions/${await seedVersion()}/components`);
+  await expect(page).toHaveTitle(/^Components of /);
+  const titles = await page.evaluateHandle(() => {
+    const seen = new Set<string>();
+    new MutationObserver(() => seen.add(document.title)).observe(document.documentElement, { childList: true, subtree: true });
+    return seen;
+  });
+  for (const name of ["torch", "numpy", "scipy"]) {
+    await page.getByLabel("Name", { exact: true }).fill(name);
+    await page.getByLabel("Version", { exact: true }).fill("2.5.0");
+    await page.getByRole("button", { name: "Add package" }).click();
+    await expect(page.getByRole("cell", { name, exact: true })).toBeVisible();
+  }
+  const shown = await titles.evaluate((seen) => [...seen]);
+  expect(shown).toEqual([await page.title()]);
+});
