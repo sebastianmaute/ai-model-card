@@ -11,7 +11,12 @@ export default defineConfig({
     maxWorkers: 8,
     coverage: {
       provider: "v8",
-      include: ["src/domain/**", "src/services/**", "src/exports/**", "src/anchors/**", "src/evidence/**"],
+      // Pages and components are covered by the browser tests, which this report does not see.
+      include: [
+        "src/{anchors,domain,evidence,exports,lib,sbom,services,sources}/**/*.ts",
+        "src/app/**/{actions,route}.ts",
+        "src/proxy.ts",
+      ],
       thresholds: { lines: 80, functions: 80, statements: 80, branches: 80 },
     },
     projects: [
