@@ -1,0 +1,101 @@
+import { canDecide, canManage, type Actor, type StoredStatus, type VersionFacts } from "../lifecycle";
+
+// Also used in the browser, so this file must not import anything that needs Node.js.
+
+export const SEVERITIES = ["critical", "high", "medium", "low", "unknown"] as const;
+export const ANSWERS = ["affected", "not_affected", "fixed"] as const;
+export const EVENT_KINDS = ["answer", "confirm", "refuse"] as const;
+/** "waiting" means that an approver has to confirm the answer. */
+export const FINDING_STATUSES = ["open", "waiting", ...ANSWERS, "gone"] as const;
+
+export type Severity = (typeof SEVERITIES)[number];
+export type Answer = (typeof ANSWERS)[number];
+export type EventKind = (typeof EVENT_KINDS)[number];
+export type FindingStatus = (typeof FINDING_STATUSES)[number];
+
+export type FindingFacts = Readonly<{
+  severity: Severity;
+  isExploited: boolean;
+  isMalicious: boolean;
+  /** False if the source stopped reporting it. */
+  isReported: boolean;
+  /** Set when findings with different answers became one. Earlier events then no longer count. ISO text. */
+  answersCountFrom: string | null;
+}>;
+
+export type FindingEvent = Readonly<{
+  id: string;
+  findingId: string;
+  kind: EventKind;
+  answer: Answer | null;
+  reason: string | null;
+  actorId: string;
+  /** ISO text. */
+  at: string;
+  /** As they were at that moment. */
+  severity: Severity;
+  isExploited: boolean;
+}>;
+
+export type FindingState = Readonly<{
+  status: FindingStatus;
+  needsAnswer: boolean;
+  /** The finding got worse since its answer became valid. */
+  hasChanged: boolean;
+  latestAnswerId: string | null;
+}>;
+
+/** "unknown" could be anything, so it is not below "medium". */
+const RANKS: Readonly<Record<Severity, number>> = { low: 1, medium: 2, unknown: 3, high: 4, critical: 5 };
+
+/** The worst of several. "unknown" only if nothing else is known. */
+export function highestSeverity(severities: readonly Severity[]): Severity {
+  const known = severities.filter((severity) => severity !== "unknown");
+  return known.toSorted((a, b) => RANKS[b] - RANKS[a])[0] ?? "unknown";
+}
+
+/** Serious findings need an answer. A missing severity counts as serious. */
+export const isSerious = ({ severity, isExploited, isMalicious }: Pick<FindingFacts, "severity" | "isExploited" | "isMalicious">): boolean =>
+  isExploited || isMalicious || !["medium", "low"].includes(severity);
+
+function statusOf(facts: FindingFacts, answer: Answer | null, decision: EventKind | undefined): FindingStatus {
+  if (!facts.isReported) return "gone";
+  if (answer === null || decision === "refuse") return "open";
+  // The other two answers remove a warning, so for serious findings a second person has to agree.
+  if (answer === "affected" || decision === "confirm" || !isSerious(facts)) return answer;
+  return "waiting";
+}
+
+/** What the events of a finding add up to. */
+export function stateOf(facts: FindingFacts, events: readonly FindingEvent[]): FindingState {
+  const { answersCountFrom, severity, isExploited } = facts;
+  const counting = events
+    .filter(({ at }) => answersCountFrom === null || at > answersCountFrom)
+    .toSorted((a, b) => (a.at === b.at ? 0 : a.at < b.at ? -1 : 1));
+  const answered = counting.findLastIndex(({ kind }) => kind === "answer");
+  const latest = answered < 0 ? null : counting[answered];
+  const decision = latest ? counting.slice(answered + 1).at(-1) : undefined;
+  const status = statusOf(facts, latest?.answer ?? null, decision?.kind);
+  const basis = decision ?? latest;
+  const gotWorse = basis !== null && (RANKS[severity] > RANKS[basis.severity] || (isExploited && !basis.isExploited));
+  return {
+    status,
+    needsAnswer: status === "open" && isSerious(facts),
+    hasChanged: gotWorse && ANSWERS.some((answer) => answer === status),
+    latestAnswerId: latest?.id ?? null,
+  };
+}
+
+/** Expired versions count too, because they are stored as approved. */
+const OPEN_FOR_ANSWERS: readonly StoredStatus[] = ["draft", "in_review", "approved"];
+export const isOpenForAnswers = (status: StoredStatus): boolean => OPEN_FOR_ANSWERS.includes(status);
+
+export const canAnswer = (actor: Actor, version: VersionFacts): boolean =>
+  isOpenForAnswers(version.status) && canManage(actor, version.ownerId);
+
+/** The same people as for approving, so nobody confirms their own work. */
+export const canConfirm = (actor: Actor, version: VersionFacts): boolean =>
+  isOpenForAnswers(version.status) && canDecide(actor, version);
+
+export const canReport = (actor: Actor, version: VersionFacts): boolean =>
+  isOpenForAnswers(version.status) && (actor.role === "approver" || canManage(actor, version.ownerId));

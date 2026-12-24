@@ -35,7 +35,7 @@ export function canManage(actor: Actor, ownerId: string): boolean {
 }
 
 /** Nobody decides on their own work: not the owner, the submitter or an editor. */
-function canDecide(actor: Actor, version: VersionFacts): boolean {
+export function canDecide(actor: Actor, version: VersionFacts): boolean {
   return (
     actor.role === "approver" &&
     actor.id !== version.ownerId &&
