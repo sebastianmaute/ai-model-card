@@ -4,6 +4,8 @@ import { PAYLOAD_TYPE, type Envelope, type Statement } from "./format";
 
 /** The name Node.js uses for P-256. */
 export const CURVE = "prime256v1";
+/** The name of the same curve in the Web Cryptography API. */
+export const CURVE_NAME = "P-256";
 
 /** What DSSE signs: the type and the payload, each with its length. */
 const signedBytes = (payload: Buffer): Buffer =>

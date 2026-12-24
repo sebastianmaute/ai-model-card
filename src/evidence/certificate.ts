@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import * as pkijs from "pkijs";
 import { ProofError } from "@/anchors/proof-error";
 import { nameOf, readTimestamp, type Timestamp } from "@/anchors/rfc3161";
+import { shortText } from "@/domain/plain-text";
 import { failed, isSameFingerprint, note, passed, quoted, signerFinding, type CheckOptions, type Finding } from "./findings";
 import type { Signature } from "./format";
 import { fingerprintOf } from "./signing";
@@ -16,6 +17,14 @@ const MAY_SIGN = 0x80 | 0x40;
 const NOT_VALID_THEN = 8;
 
 const SETTING = "The file named in EVIDENCE_CERTIFICATE_FILE";
+const MAX_FILE_BYTES = 100_000;
+const MAX_CERTIFICATES = 10;
+const MAX_NAME_LENGTH = 200;
+
+/** A certificate file that cannot be used. The message never repeats what the file contains. */
+export class CertificateError extends Error {
+  override name = "CertificateError";
+}
 
 const parse = (pem: string): pkijs.Certificate => pkijs.Certificate.fromBER(new Uint8Array(new X509Certificate(pem).raw));
 
@@ -29,25 +38,75 @@ export function splitCertificates(text: string): string[] {
   return [...certificates];
 }
 
+function certificatesFor(text: string, key: KeyObject, messages: Readonly<{ file: string; otherKey: string }>): string[] {
+  let certificates: string[] = [];
+  try {
+    certificates = splitCertificates(text);
+  } catch {
+    throw new CertificateError(`${messages.file} contains a damaged certificate.`);
+  }
+  if (certificates.length === 0) throw new CertificateError(`${messages.file} contains no certificate in PEM format.`);
+  if (!belongsTo(certificates[0], key)) throw new CertificateError(messages.otherKey);
+  return certificates;
+}
+
 /** The certificate for the signing key, and then those that connect it to the CA. */
 export function readCertificates(file: string, key: KeyObject): string[] {
   let text: string;
   try {
     text = readFileSync(/* turbopackIgnore: true */ file, "utf8");
   } catch {
-    throw new Error(`${SETTING} cannot be read.`);
+    throw new CertificateError(`${SETTING} cannot be read.`);
   }
-  let certificates: string[] = [];
-  try {
-    certificates = splitCertificates(text);
-  } catch {
-    throw new Error(`${SETTING} contains a damaged certificate.`);
+  return certificatesFor(text, key, {
+    file: SETTING,
+    otherKey: `${SETTING} must begin with the certificate for the key in EVIDENCE_KEY_FILE.`,
+  });
+}
+
+function hasIssued(authority: string, pem: string): boolean {
+  const issuer = new X509Certificate(authority);
+  const certificate = new X509Certificate(pem);
+  return issuer.ca && certificate.checkIssued(issuer) && certificate.verify(issuer.publicKey);
+}
+
+const count = (text: string, part: string): number => text.split(part).length - 1;
+
+/** The certificates in a file that someone uploads, if packages can be signed with them now. */
+export function checkCertificates(text: string, key: KeyObject, now: Date): string[] {
+  if (/PRIVATE KEY/.test(text)) {
+    throw new CertificateError("This file contains a private key. Treat that key as exposed. Nothing was saved.");
   }
-  if (certificates.length === 0) throw new Error(`${SETTING} contains no certificate in PEM format.`);
-  if (!belongsTo(certificates[0], key)) {
-    throw new Error(`${SETTING} must begin with the certificate for the key in EVIDENCE_KEY_FILE.`);
+  const begins = count(text, "-----BEGIN CERTIFICATE-----");
+  if (Buffer.byteLength(text) > MAX_FILE_BYTES || begins > MAX_CERTIFICATES) {
+    throw new CertificateError("This file is too large.");
+  }
+  // A certificate that was cut off would otherwise be left out without a word.
+  if (begins !== (text.match(PEM_CERTIFICATE) ?? []).length) {
+    throw new CertificateError("This file contains a damaged certificate.");
+  }
+  const certificates = certificatesFor(text, key, {
+    file: "This file",
+    otherKey: "The first certificate must be the one for this app's signing key.",
+  });
+  if (!certificates.every((pem) => isValidAt(pem, now))) throw new CertificateError("The certificate is not valid now.");
+  if (!maySign(parse(certificates[0]))) throw new CertificateError("The certificate may not be used to sign documents.");
+  if (!certificates.slice(1).every((authority, index) => hasIssued(authority, certificates[index]))) {
+    throw new CertificateError("The certificates do not belong together. Add those between yours and the CA, in this order.");
   }
   return certificates;
+}
+
+export type CertificateDetails = Readonly<{ name: string; issuer: string; expires: Date }>;
+
+/** What people need to recognise a certificate. */
+export function describeCertificate(pem: string): CertificateDetails {
+  const { subject, issuer, notAfter } = parse(pem);
+  return {
+    name: shortText(nameOf(subject), MAX_NAME_LENGTH),
+    issuer: shortText(nameOf(issuer), MAX_NAME_LENGTH),
+    expires: notAfter.value,
+  };
 }
 
 export function isValidAt(pem: string, time: Date): boolean {
