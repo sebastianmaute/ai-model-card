@@ -70,6 +70,8 @@ pnpm start
 5. Remove `DATABASE_OWNER_URL` again, and start the app with `pnpm start`.
 6. Run `pnpm verify-history`, and compare the result with output that you saved before. If you use evidence packages, also run `pnpm build:tool` and give auditors the new file.
 
+7. If the vulnerability check is switched on, look for your own packages on the **Components** pages. The app now recognises more private repositories, but only in files uploaded from now on. Add patterns for the others to `VULNERABILITY_PRIVATE_PACKAGES`, which also apply to saved lists.
+
 If something goes wrong, stop the app and restore the backup together with the old version.
 
 ## Check for known vulnerabilities (optional)
@@ -204,7 +206,7 @@ Articles 19 and 26 of the EU AI Act ask for logs of high-risk systems to be kept
 - A component list can only change in a draft. To check a version that was approved without one, create a new version.
 - OSV does not say whether it knows a package. A misspelt name looks the same as a package without vulnerabilities.
 - If OSV refuses a single package, this package counts as not checked, and the command names it. If OSV refuses more than 20, the whole check fails.
-- CycloneDX and SPDX exports mark internal packages (property `model-card-registry:internal`, or a comment). Other tools may ignore this and send their names to outside services.
+- CycloneDX and SPDX exports mark internal packages, including those that match `VULNERABILITY_PRIVATE_PACKAGES` (property `model-card-registry:internal`, or a comment). Other tools may ignore this and send their names to outside services.
 - Packages of Red Hat, SUSE and other RPM-based systems, and Linux releases that OSV does not know, count as not checked.
 - PDF exports show Latin, Greek and Cyrillic letters. Others, such as Chinese characters and emoji, appear as boxes. All other formats contain them.
 

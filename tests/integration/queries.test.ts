@@ -354,3 +354,9 @@ describe("vulnerabilities", () => {
     expect(many.queries).toBe(one.queries);
   });
 });
+
+test("owners whose names only look the same can be told apart too", async () => {
+  const people = [await makeUser("model_owner", "Sam Lee"), await makeUser("model_owner", "Sam\u200b Lee")];
+  const names = (await eligibleOwners(db)).map(({ name }) => name);
+  for (const { id } of people) expect(names.join()).toContain(`(${id}@example.test)`);
+});

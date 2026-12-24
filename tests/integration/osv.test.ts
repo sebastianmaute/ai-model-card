@@ -258,6 +258,16 @@ describe("a package that the source refuses", () => {
     expect((await source.find([haraka, torch])).get(lookupKey(haraka))).toBe("refused");
   });
 
+  test.each(["p", "P"])("20 packages may be refused, but not 21 (names with %s)", async (letter) => {
+    const names = Array.from({ length: 21 }, (_, i) => `${letter}${i}`);
+    const npm = (name: string): Lookup => ({ ecosystem: "npm", name, version: "1" });
+    const lookups = [...names.map(npm), npm("good")];
+    const refused = (count: number) => names.slice(0, count).flatMap((name) => [name, name.toLowerCase()]);
+    const answer = await (await start({ refused: refused(20) })).source.find(lookups);
+    expect([...answer.values()].filter((found) => found === "refused")).toHaveLength(20);
+    await expect((await start({ refused: refused(21) })).source.find(lookups)).rejects.toThrow("OSV answered with status 400.");
+  });
+
   test("is a failure of the source if there are many, or nothing else", async () => {
     const few = await start({ refused: ["p1", "p2"] });
     await expect(few.source.find(many.slice(1, 3))).rejects.toThrow("OSV answered with status 400.");

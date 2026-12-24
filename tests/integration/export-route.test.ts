@@ -1,11 +1,18 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { GET } from "@/app/(app)/versions/[id]/export/[format]/route";
-import { createModel, saveCard } from "@/services/registry";
+import { createModel, getVersion, saveCard } from "@/services/registry";
+import { componentByHand } from "@/sbom/by-hand";
+import { saveComponents } from "@/services/components";
 import { makeAccount, sessionFor } from "./auth-helpers";
 import { FULL_CARD, db, makeUser } from "./helpers";
 
 const request = vi.hoisted(() => ({ headers: new Headers() }));
 vi.mock("next/headers", () => ({ headers: async () => request.headers }));
+
+vi.mock("@/lib/env", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/env")>();
+  return { ...original, env: () => ({ ...original.env(), VULNERABILITY_PRIVATE_PACKAGES: ["our-*"] }) };
+});
 
 const EMAIL = "viewer@example.test";
 let versionId: string;
@@ -56,4 +63,18 @@ test("unknown formats and versions are not found", async () => {
 test("without a session there is no file", async () => {
   request.headers = new Headers();
   await expect(get("md")).rejects.toMatchObject({ digest: expect.stringContaining("/login") });
+});
+
+test("packages that match a pattern for private ones are marked as internal", async () => {
+  const owner = { id: (await getVersion(db, versionId)).model.ownerId, role: "model_owner" } as const;
+  const components = ["our-tools", "torch"].map((name) => componentByHand({ type: "pypi", name, version: "1.0" }));
+  const file = { name: "sbom.json", sha256: "a".repeat(64), uploadedAt: "2026-12-24T10:00:00.000Z" };
+  await saveComponents(db, owner, versionId, { components, file, expectedRevision: 2 });
+  const bom = JSON.parse(await (await get("cyclonedx")).text());
+  const marks = bom.components.map(({ name, properties }: { name: string; properties?: unknown }) => [name, properties]);
+  expect(marks).toEqual([
+    ["our-tools", [{ name: "model-card-registry:internal", value: "true" }]],
+    ["torch", undefined],
+  ]);
+  expect((await (await get("spdx")).text()).match(/Internal package/g)).toHaveLength(1);
 });

@@ -256,10 +256,27 @@ test("names cannot contain characters that hide or reverse text", async () => {
     risk: "low",
   });
   const { model, label } = await getVersion(db, versionId);
-  expect([model.name, model.provider, label]).toEqual(["Credit gnirocs new", "A cme", "1.0"]);
+  expect([model.name, model.provider, label]).toEqual(["Credit gnirocs new", "Acme", "1.0"]);
   await expect(createVersion(db, owner, model.id, "\u202e")).rejects.toMatchObject({ fields: { label: "Enter a version." } });
 
   const id = await createUser(db, null, { email: "r@x.test", name: "Ada\u202e nimdA", password: "long enough password", role: "viewer" });
   const [user] = await db.select({ name: users.name }).from(users).where(eq(users.id, id));
   expect(user.name).toBe("Ada nimdA");
+});
+
+test.each(["\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\u00ad", "\u180e", "\u3164", "\u2800"])(
+  "invisible characters are removed from names (%j)",
+  async (hidden) => {
+    const owner = await makeUser("model_owner");
+    const { versionId } = await createModel(db, owner, { ...input(owner.id), name: `Credit${hidden}\u00a0Mo${hidden}del` });
+    expect((await getVersion(db, versionId)).model.name).toBe("Credit Model");
+    await expect(createModel(db, owner, { ...input(owner.id), name: hidden })).rejects.toMatchObject(fieldError("name"));
+  },
+);
+
+test("characters that Persian words and emoji need stay in names", async () => {
+  const owner = await makeUser("model_owner");
+  const name = "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u{1f469}\u200d\u{1f4bb} \u2764\ufe0f";
+  const { versionId } = await createModel(db, owner, { ...input(owner.id), name });
+  expect((await getVersion(db, versionId)).model.name).toBe(name);
 });

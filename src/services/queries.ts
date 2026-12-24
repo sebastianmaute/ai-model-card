@@ -10,6 +10,7 @@ import {
   type EntrySnapshot,
   type HistoryAction,
 } from "@/db/schema";
+import { visibleName } from "@/domain/plain-text";
 import { NotFound, PermissionDenied } from "@/domain/errors";
 import { WORK_ACTIONS, can, effectiveStatus, type Actor, type Origin, type Risk, type Status } from "@/domain/lifecycle";
 import type { FindingsFilter, RegistryFilter } from "@/domain/registry-filter";
@@ -236,10 +237,10 @@ export async function eligibleOwners(db: Db): Promise<{ id: string; name: string
     .from(users)
     .where(and(eq(users.isActive, true), inArray(users.role, ["model_owner", "admin"])))
     .orderBy(asc(users.name), asc(users.id));
-  const byName = Map.groupBy(people, ({ name }) => name.toLowerCase());
+  const byName = Map.groupBy(people, ({ name }) => visibleName(name).toLowerCase());
   return people.map(({ id, name, email }) => ({
     id,
-    name: byName.get(name.toLowerCase())?.length === 1 ? name : `${name} (${email})`,
+    name: byName.get(visibleName(name).toLowerCase())?.length === 1 ? name : `${name} (${email})`,
   }));
 }
 

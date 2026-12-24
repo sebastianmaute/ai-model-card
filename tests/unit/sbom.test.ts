@@ -437,3 +437,18 @@ test("the preview shows both spellings if both are sent", () => {
   const components = [component({ type: "npm", name: "Haraka", version: "2.8.0" })];
   expect(previewOf({ components, ignored: [] }, []).sent).toEqual(["npm: Haraka 2.8.0", "npm: haraka 2.8.0"]);
 });
+
+test("a package name with invisible characters is never looked up as another package", () => {
+  for (const hidden of ["\u200b", "\u200d", "\u2060", "\ufeff", "\u00ad", "\u3164"]) {
+    const name = `tor${hidden}ch`;
+    const purl = `pkg:pypi/tor${encodeURIComponent(hidden)}ch@2.5.0`;
+    expect(() => componentByHand({ type: "pypi", name, version: "2.5.0" })).toThrow(ValidationFailed);
+    const { components } = read(cyclonedx([{ name, version: "2.5.0", purl }]));
+    expect(previewOf({ components, ignored: [] }, [])).toMatchObject({ sent: [], skipped: [{ reason: "address", count: 1 }] });
+    // Lists that were saved before this was refused.
+    expect(previewOf({ components: [component({ name }), { ...libssl, sourceName: name }], ignored: [] }, [])).toMatchObject({
+      sent: [],
+      skipped: [{ reason: "address", count: 2 }],
+    });
+  }
+});

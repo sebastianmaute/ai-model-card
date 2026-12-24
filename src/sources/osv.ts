@@ -62,6 +62,9 @@ const isRefusal = (error: unknown): boolean =>
 
 type Found = Readonly<{ ids: Map<string, Set<string>>; refused: Set<string> }>;
 
+/** Two spellings of a name are still one package. */
+const countPackages = (keys: ReadonlySet<string>): number => new Set([...keys].map((key) => key.toLowerCase())).size;
+
 /** OSV refuses a whole batch because of one question, so the halves are asked again until only that one is left. */
 async function askInParts(ask: Ask, questions: readonly Question[], found: Found): Promise<Question[]> {
   try {
@@ -74,7 +77,7 @@ async function askInParts(ask: Ask, questions: readonly Question[], found: Found
       return [...first, ...(await askInParts(ask, questions.slice(middle), found))];
     }
     found.refused.add(lookupKey(questions[0].lookup));
-    if (found.refused.size > MAX_REFUSED) throw error;
+    if (countPackages(found.refused) > MAX_REFUSED) throw error;
     return [];
   }
 }

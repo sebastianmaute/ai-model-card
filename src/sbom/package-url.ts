@@ -1,5 +1,5 @@
 import { PackageURL } from "packageurl-js";
-import { printable } from "@/domain/plain-text";
+import { hasInvisible, printable } from "@/domain/plain-text";
 import { MAX_NAME_LENGTH, MAX_VERSION_LENGTH, type Component } from "@/domain/vulnerabilities/component";
 import { isInternalPlace, isPublic, isPublicCode } from "./repositories";
 
@@ -91,7 +91,7 @@ function isUsable({ type, name, version, sourceName, sourceVersion }: Component)
     versions.some((text) => text.length > MAX_VERSION_LENGTH);
   // Such texts are not cut or cleaned: the result would be another package, about which nothing is known.
   if (isTooLong) return false;
-  return !names.some((text) => /\s/.test(text)) && [...names, ...versions].every((text) => printable(text) === text);
+  return !names.some((text) => /\s/.test(text) || hasInvisible(text)) && [...names, ...versions].every((text) => printable(text) === text);
 }
 
 /** Turns an entry into a component. Null if its address is missing or cannot be used. */

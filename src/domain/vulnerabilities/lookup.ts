@@ -1,4 +1,5 @@
 import { canonicalJson } from "../chain";
+import { hasInvisible } from "../plain-text";
 import type { Component, SkipReason } from "./component";
 import { ECOSYSTEMS, type EcosystemType } from "./ecosystems";
 
@@ -43,7 +44,8 @@ export function lookupOf(
     (pattern) => matches(name, pattern, type) || (sourceName !== null && matches(sourceName, pattern, type)),
   );
   if (isInternal || isPrivate) return { skipped: "internal" };
-  if (type === "") return { skipped: "address" };
+  // Nobody would see why a source finds nothing about such a name. Lists from before this was refused can have one.
+  if (type === "" || hasInvisible(name) || hasInvisible(sourceName ?? "")) return { skipped: "address" };
   if (type === "deb" || type === "apk") {
     if (sourceName === null || sourceVersion === null) return { skipped: "source_package" };
     const ecosystem = linuxEcosystem(type, release);
@@ -68,3 +70,10 @@ export function spellingsOf(lookup: Lookup): readonly Lookup[] {
 }
 
 export const lookupKey = ({ ecosystem, name, version }: Lookup): string => canonicalJson([ecosystem, name, version]);
+
+/** For exports. The stored list stays as it is, because approvals and the history refer to it. */
+export const withPrivateMarked = <T extends Component>(list: readonly T[], privatePackages: readonly string[]): T[] =>
+  list.map((component) => {
+    const result = lookupOf(component, privatePackages);
+    return "skipped" in result && result.skipped === "internal" ? { ...component, isInternal: true } : component;
+  });
