@@ -12,6 +12,14 @@ export class PermissionDenied extends AppError {
   }
 }
 
+export class SessionEnded extends AppError {
+  constructor(
+    message = "Your session has ended, so nothing was saved. Your text is still here. Sign in again in another tab, then try again.",
+  ) {
+    super(message);
+  }
+}
+
 export class InvalidTransition extends AppError {
   constructor(message = "This action is not possible in the current status.") {
     super(message);

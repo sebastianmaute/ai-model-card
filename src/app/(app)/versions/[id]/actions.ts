@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db/client";
-import { runAction, type ActionResult } from "@/lib/action-result";
-import { requireActor } from "@/lib/actor";
+import type { ActionResult } from "@/lib/action-result";
+import { runAsActor } from "@/lib/actor";
 import { todayUtc } from "@/lib/dates";
 import { parseInput } from "@/services/input";
 import { createModel, createVersion, saveCard, type CardEdit, type NewModel } from "@/services/registry";
@@ -30,16 +30,14 @@ const transition = z.discriminatedUnion("action", [
 export type TransitionInput = z.input<typeof transition>;
 
 export async function createModelAction(input: NewModel): Promise<ActionResult> {
-  const actor = await requireActor();
-  return runAction(async () => {
+  return runAsActor(async (actor) => {
     const { versionId } = await createModel(getDb(), actor, input);
     redirect(`/versions/${versionId}`);
   });
 }
 
 export async function createVersionAction(modelId: string, label: string): Promise<ActionResult> {
-  const actor = await requireActor();
-  return runAction(async () => {
+  return runAsActor(async (actor) => {
     const versionId = await createVersion(getDb(), actor, modelId, label);
     redirect(`/versions/${versionId}`);
   });
@@ -49,8 +47,7 @@ export async function saveCardAction(
   versionId: string,
   input: CardEdit,
 ): Promise<ActionResult> {
-  const actor = await requireActor();
-  return runAction(async () => {
+  return runAsActor(async (actor) => {
     await saveCard(getDb(), actor, versionId, input);
     revalidatePath("/", "layout");
   });
@@ -58,8 +55,7 @@ export async function saveCardAction(
 
 /** `input` can be anything, because anyone who is signed in can call an action directly. */
 export async function transitionAction(versionId: string, input: unknown): Promise<ActionResult> {
-  const actor = await requireActor();
-  return runAction(async () => {
+  return runAsActor(async (actor) => {
     const db = getDb();
     const request = parseInput(transition, input);
     switch (request.action) {

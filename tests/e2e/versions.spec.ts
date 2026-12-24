@@ -235,3 +235,19 @@ test("model details are saved and shown", async ({ openAs }) => {
   for (const text of ["Apache-2.0", "Mail 2025", "ab".repeat(32), "12"]) await expect(details).toContainText(text);
   await expectAccessible(page);
 });
+
+test("typed text survives the end of the session", async ({ openAs }) => {
+  const versionId = await seedVersion();
+  const page = await openAs("model_owner");
+  await page.goto(`/versions/${versionId}/edit`);
+  await page.getByRole("textbox", { name: "Purpose" }).fill("An hour of work");
+  const cookies = await page.context().cookies();
+  await page.context().clearCookies();
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Sign in again in another tab");
+  await expect(page.getByRole("textbox", { name: "Purpose" })).toHaveValue("An hour of work");
+  // Signing in again in another tab gives this tab a session too.
+  await page.context().addCookies(cookies);
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(page.getByText("An hour of work")).toBeVisible();
+});

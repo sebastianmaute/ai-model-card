@@ -47,11 +47,15 @@ test("an eligible approver can approve", async () => {
   expect(await getVersion(db, versionId)).toMatchObject({ status: "approved", conditions: null });
 });
 
-test("actions without a session lead to the login page", async () => {
+test("without a session, actions refuse and explain how to keep the typed text", async () => {
   const versionId = await makeDraft(await makeUser("model_owner"));
-  const toLogin = { digest: expect.stringContaining("/login") };
-  await expect(transitionAction(versionId, { action: "submit", expectedRevision: 2 })).rejects.toMatchObject(toLogin);
-  await expect(createVersionAction("x", "2.0")).rejects.toMatchObject(toLogin);
+  const ended = { ok: false, message: expect.stringContaining("Sign in again in another tab") };
+  const edit = { card: { ...FULL_CARD, purpose: "Other" }, risk: "low" as const, expectedRevision: 2 };
+  expect(await saveCardAction(versionId, edit)).toEqual(ended);
+  expect(await transitionAction(versionId, { action: "submit", expectedRevision: 2 })).toEqual(ended);
+  expect(await createVersionAction("x", "2.0")).toEqual(ended);
+  expect(await createModelAction(null as never)).toEqual(ended);
+  expect(await getVersion(db, versionId)).toMatchObject({ status: "draft", revision: 2, card: FULL_CARD });
 });
 
 test("action input is validated", async () => {

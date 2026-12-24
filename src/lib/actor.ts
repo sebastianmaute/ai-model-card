@@ -1,7 +1,8 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Actor, Role } from "@/domain/lifecycle";
-import { logError } from "@/lib/action-result";
+import { SessionEnded } from "@/domain/errors";
+import { logError, runAction, type ActionResult } from "@/lib/action-result";
 import { getAuth } from "@/lib/auth";
 
 /** The signed-in user, read from the database each time so that changes apply at once. */
@@ -18,9 +19,21 @@ export async function getActor(requestHeaders: Headers): Promise<Actor | null> {
   return { id: session.user.id, role: session.user.role as Role };
 }
 
-/** Every page, server action and route handler calls this itself. */
+/** Every page and route handler calls this itself. */
 export async function requireActor(): Promise<Actor> {
   const actor = await getActor(await headers());
   if (actor === null) redirect("/login");
   return actor;
+}
+
+/**
+ * Every server action runs through this. Without a session it answers with an error,
+ * because a redirect to the login page would throw away what the user typed.
+ */
+export function runAsActor(action: (actor: Actor) => Promise<void>): Promise<ActionResult> {
+  return runAction(async () => {
+    const actor = await getActor(await headers());
+    if (actor === null) throw new SessionEnded();
+    await action(actor);
+  });
 }

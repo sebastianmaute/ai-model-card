@@ -29,11 +29,16 @@ const pages = globSync("src/app/**/page.tsx");
 const routes = globSync("src/app/**/route.ts");
 const actions = globSync("src/**/*.{ts,tsx}").filter((file) => /^\s*["']use server["']/m.test(readFileSync(file, "utf8")));
 
+const without = (check: string, files: string[]) =>
+  files.flatMap(exportedFunctions).filter(({ body }) => !body.includes(check)).map(({ name }) => name);
+
 test("every entry point checks the user", () => {
-  const entryPoints = [...pages, ...routes, ...actions].filter((file) => !isPublic(file)).flatMap(exportedFunctions);
-  expect(entryPoints.length).toBeGreaterThanOrEqual(7);
-  const unprotected = entryPoints.filter(({ body }) => !body.includes("await requireActor()"));
-  expect(unprotected.map(({ name }) => name)).toEqual([]);
+  const visited = [...pages, ...routes].filter((file) => !isPublic(file));
+  expect(visited.length).toBeGreaterThanOrEqual(7);
+  expect(without("await requireActor()", visited)).toEqual([]);
+  // A redirect would throw away what someone typed, so actions answer with an error instead.
+  expect(actions.length).toBeGreaterThanOrEqual(3);
+  expect(without("return runAsActor(async (actor) =>", actions)).toEqual([]);
 });
 
 test("server actions live in their own files, one file per area", () => {
