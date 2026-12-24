@@ -1,0 +1,13 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "example/serving",
+  "creationInfo": { "creators": ["Organization: Anchore, Inc", "Tool: syft-1.18.0"], "created": "2026-12-01T00:00:00Z" },
+  "packages": [
+    { "SPDXID": "SPDXRef-Root", "name": "example/serving", "versionInfo": "1", "downloadLocation": "NOASSERTION", "externalRefs": [{ "referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:oci/serving@1" }] },
+    { "SPDXID": "SPDXRef-A", "name": "libssl3", "versionInfo": "3.0.11-1~deb12u2", "downloadLocation": "NOASSERTION", "externalRefs": [{ "referenceCategory": "SECURITY", "referenceType": "cpe23Type", "referenceLocator": "cpe:2.3:a:libssl3:libssl3:3.0.11:*:*:*:*:*:*:*" }, { "referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:deb/debian/libssl3@3.0.11-1~deb12u2?arch=amd64&distro=debian-12&upstream=openssl" }] },
+    { "SPDXID": "SPDXRef-B", "name": "openssl", "versionInfo": "3.1.4-r5", "downloadLocation": "NOASSERTION", "externalRefs": [{ "referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:apk/alpine/libcrypto3@3.1.4-r5?arch=x86_64&distro=alpine-3.18.5&upstream=openssl" }] }
+  ],
+  "relationships": [{ "spdxElementId": "SPDXRef-DOCUMENT", "relatedSpdxElement": "SPDXRef-Root", "relationshipType": "DESCRIBES" }]
+}

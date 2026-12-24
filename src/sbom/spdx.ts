@@ -1,0 +1,46 @@
+import { fieldsOf, listOf, textOf, type Fields } from "./json";
+import type { Entry } from "./package-url";
+
+const TRIVY_SOURCE = /^built package from: (\S+)(?: (\S+))?$/;
+
+function addressOf(entry: Fields): string | null {
+  const reference = listOf(entry.externalRefs)
+    .map(fieldsOf)
+    .find(({ referenceType }) => referenceType === "purl");
+  return reference ? textOf(reference.referenceLocator) : null;
+}
+
+function entryOf(entry: Fields): Entry {
+  const [, name, version = null] = TRIVY_SOURCE.exec(textOf(entry.sourceInfo)) ?? [];
+  return {
+    name: textOf(entry.name),
+    version: textOf(entry.versionInfo),
+    address: addressOf(entry),
+    source: name ? { name, version } : null,
+  };
+}
+
+/** The product that the file is about. Null if there are several, because some tools list every package there. */
+function describedId(document: Fields): string | null {
+  const related = listOf(document.relationships)
+    .map(fieldsOf)
+    .filter(({ relationshipType, spdxElementId }) => {
+      return relationshipType === "DESCRIBES" && spdxElementId === "SPDXRef-DOCUMENT";
+    })
+    .map(({ relatedSpdxElement }) => textOf(relatedSpdxElement));
+  const ids = new Set([...listOf(document.documentDescribes).map(textOf), ...related]);
+  return ids.size === 1 ? [...ids][0] : null;
+}
+
+export function readSpdx(document: Fields): { entries: Entry[]; product: string | null } {
+  const packages = listOf(document.packages).map(fieldsOf);
+  const id = describedId(document);
+  const product = id ? packages.find(({ SPDXID }) => SPDXID === id) : undefined;
+  return {
+    entries: packages.filter((entry) => entry !== product).map(entryOf),
+    product: product ? textOf(product.name) : null,
+  };
+}
+
+export const isSpdxFromSyft = (document: Fields): boolean =>
+  listOf(fieldsOf(document.creationInfo).creators).some((creator) => /^Tool: syft\b/i.test(textOf(creator)));

@@ -1,0 +1,106 @@
+import { PackageURL } from "packageurl-js";
+import { printable } from "@/domain/plain-text";
+import { MAX_NAME_LENGTH, MAX_VERSION_LENGTH, type Component } from "@/domain/vulnerabilities/component";
+import { isPublic } from "./repositories";
+
+const MAX_TYPE_LENGTH = 50;
+const LINUX_TYPES = ["deb", "apk"];
+
+/** What a file says about one package, in the same form for every format. */
+export type Entry = Readonly<{
+  name: string;
+  version: string;
+  address: string | null;
+  source: Readonly<{ name: string; version: string | null }> | null;
+}>;
+export type Ignored = Readonly<{ name: string; reason: string }>;
+export type Origin = Readonly<{ isFromSyft: boolean; publicMirrors: readonly string[] }>;
+
+type Address = Readonly<{
+  type: string;
+  namespace: string;
+  name: string;
+  version: string;
+  qualifiers: Readonly<Record<string, string>>;
+}>;
+
+function parse(address: string): Address | null {
+  try {
+    const { type, namespace, name, version, qualifiers } = PackageURL.fromString(address);
+    return {
+      type: type ?? "",
+      namespace: namespace ?? "",
+      name: name ?? "",
+      version: version ?? "",
+      qualifiers: Object.fromEntries(Object.entries(qualifiers ?? {}).map(([key, value]) => [key, String(value)])),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Syft writes "alpine-3.18.5", Trivy "debian-12.4" for Debian but only "3.18.5" for Alpine. */
+function releaseOf({ namespace, qualifiers }: Address): string | null {
+  const distro = (qualifiers.distro ?? "").toLowerCase();
+  const full = /^\d/.test(distro) ? `${namespace.toLowerCase()}-${distro}` : distro;
+  const [release] = /^debian-\d+(?=$|\.)|^ubuntu-\d+\.\d+(?=$|\.)|^alpine-\d+\.\d+(?=$|\.)/.exec(full) ?? [null];
+  return release;
+}
+
+/** Trivy moves the first part of a version such as "1:4.13" into its own field. */
+function versionOf({ type, name, version, qualifiers }: Address, entry: Entry): string {
+  const stated = (version || entry.version).trim();
+  if (type === "deb" && qualifiers.epoch && stated !== "" && !stated.includes(":")) return `${qualifiers.epoch}:${stated}`;
+  // OSV finds different results for "go1.20.0" and "1.20.0", and only the second is right.
+  return type === "golang" && name === "stdlib" ? stated.replace(/^go(?=\d)/, "") : stated;
+}
+
+function nameOf({ type, namespace, name }: Address, entry: Entry): string {
+  if (LINUX_TYPES.includes(type) || namespace === "") return name;
+  const full = `${namespace}${type === "maven" ? ":" : "/"}${name}`;
+  // Some tools write Go addresses in lower case, but OSV only finds the original spelling.
+  return type === "golang" && entry.name.toLowerCase() === full.toLowerCase() ? entry.name : full;
+}
+
+function sourceOf(address: Address, version: string, { source }: Entry, isFromSyft: boolean) {
+  if (!LINUX_TYPES.includes(address.type)) return { sourceName: null, sourceVersion: null };
+  const [upstream, upstreamVersion] = (address.qualifiers.upstream ?? "").split("@");
+  if (upstream) return { sourceName: upstream, sourceVersion: upstreamVersion || version };
+  if (source) return { sourceName: source.name, sourceVersion: source.version || version };
+  // Syft leaves out the source package if it has the same name.
+  return isFromSyft ? { sourceName: address.name, sourceVersion: version } : { sourceName: null, sourceVersion: null };
+}
+
+function problemOf({ type, name, version, sourceName, sourceVersion }: Component): string | null {
+  const names = [name, sourceName ?? ""];
+  const versions = [version, sourceVersion ?? ""];
+  const isTooLong =
+    type.length > MAX_TYPE_LENGTH ||
+    names.some((text) => text.length > MAX_NAME_LENGTH) ||
+    versions.some((text) => text.length > MAX_VERSION_LENGTH);
+  // Such texts are not cut or cleaned: the result would be another package, about which nothing is known.
+  if (isTooLong) return "Name or version too long";
+  return [...names, ...versions].some((text) => printable(text) !== text)
+    ? "Name or version with control characters"
+    : null;
+}
+
+/** Turns an entry into a component, or says why that is not possible. */
+export function componentOf(entry: Entry, origin: Origin): Component | string {
+  if (entry.address === null) return "No package address";
+  const address = parse(entry.address);
+  if (!address) return "Unreadable package address";
+  const { repository_url, download_url } = address.qualifiers;
+  const version = versionOf(address, entry);
+  const component = {
+    type: address.type,
+    name: nameOf(address, entry),
+    version,
+    release: LINUX_TYPES.includes(address.type) ? releaseOf(address) : null,
+    ...sourceOf(address, version, entry, origin.isFromSyft),
+    isInternal: [repository_url, download_url].some(
+      (place) => place !== undefined && !isPublic(address.type, place, origin.publicMirrors),
+    ),
+  };
+  return problemOf(component) ?? component;
+}

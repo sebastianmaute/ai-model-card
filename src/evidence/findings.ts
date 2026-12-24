@@ -1,3 +1,5 @@
+import { printable } from "@/domain/plain-text";
+
 /** A "note" is something the reader has to know or do, because the file alone cannot prove it. */
 export type Finding = Readonly<{ result: "passed" | "failed" | "note"; text: string }>;
 
@@ -12,10 +14,6 @@ export type CheckOptions = Readonly<{
   timestampSigners?: readonly string[];
   now?: Date;
 }>;
-
-/** Characters that could move the cursor, hide text, reverse it or begin a new line. */
-const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu;
-const printable = (text: string): string => text.replaceAll(CONTROL, " ").replaceAll(/ {2,}/g, " ");
 
 // All text goes through `printable`, because parts of it come from a file that anyone may have written.
 export const passed = (text: string): Finding => ({ result: "passed", text: printable(text) });

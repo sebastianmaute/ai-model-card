@@ -1,0 +1,33 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "tools": { "components": [{ "type": "application", "group": "aquasecurity", "name": "trivy", "version": "0.58.0" }] },
+    "component": { "bom-ref": "root", "type": "container", "name": "example/serving" }
+  },
+  "components": [
+    {
+      "bom-ref": "a", "type": "library", "name": "libssl3", "version": "3.0.11-1~deb12u2",
+      "purl": "pkg:deb/debian/libssl3@3.0.11-1~deb12u2?arch=amd64&distro=debian-12.4",
+      "properties": [
+        { "name": "aquasecurity:trivy:PkgType", "value": "debian" },
+        { "name": "aquasecurity:trivy:SrcName", "value": "openssl" },
+        { "name": "aquasecurity:trivy:SrcRelease", "value": "1~deb12u2" },
+        { "name": "aquasecurity:trivy:SrcVersion", "value": "3.0.11" }
+      ]
+    },
+    {
+      "bom-ref": "b", "type": "library", "name": "login", "version": "1:4.13+dfsg1-1+b1",
+      "purl": "pkg:deb/debian/login@4.13%2Bdfsg1-1%2Bb1?arch=amd64&distro=debian-12.4&epoch=1",
+      "properties": [
+        { "name": "aquasecurity:trivy:SrcEpoch", "value": "1" },
+        { "name": "aquasecurity:trivy:SrcName", "value": "shadow" },
+        { "name": "aquasecurity:trivy:SrcRelease", "value": "1" },
+        { "name": "aquasecurity:trivy:SrcVersion", "value": "4.13+dfsg1" }
+      ]
+    },
+    { "bom-ref": "c", "type": "library", "name": "github.com/Masterminds/goutils", "version": "v1.1.0", "purl": "pkg:golang/github.com/masterminds/goutils@v1.1.0" }
+  ]
+}
