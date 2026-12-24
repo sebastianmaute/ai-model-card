@@ -1,5 +1,5 @@
 import type { HistoryAction } from "@/db/schema";
-import type { Answer } from "@/domain/vulnerabilities/finding";
+import type { Answer, FindingStatus, Severity } from "@/domain/vulnerabilities/finding";
 import type { Origin, Risk, Role, Status } from "@/domain/lifecycle";
 import type { SkipReason } from "@/domain/vulnerabilities/component";
 
@@ -38,6 +38,21 @@ export const ANSWER_LABELS: Readonly<Record<Answer, string>> = {
   affected: "Affected",
   not_affected: "Not affected",
   fixed: "Fixed",
+};
+
+export const FINDING_STATUS_LABELS: Readonly<Record<FindingStatus, string>> = {
+  ...ANSWER_LABELS,
+  open: "Unanswered",
+  waiting: "Waiting for confirmation",
+  gone: "No longer reported",
+};
+
+export const SEVERITY_LABELS: Readonly<Record<Severity, string>> = {
+  critical: "Critical",
+  high: "High",
+  medium: "Medium",
+  low: "Low",
+  unknown: "Unknown",
 };
 
 export const HISTORY_LABELS: Readonly<Record<HistoryAction, string>> = {

@@ -1,7 +1,11 @@
 import { createDb } from "@/db/client";
-import { modelVersions, models } from "@/db/schema";
+import { modelVersions, models, versionComponents } from "@/db/schema";
 import type { Origin, Risk, Role, Status } from "@/domain/lifecycle";
+import { componentKey, type Component } from "@/domain/vulnerabilities/component";
 import { users } from "@/db/auth-schema";
+import { saveComponents } from "@/services/components";
+import { syncFindings } from "@/services/finding-sync";
+import type { Advisory } from "@/sources/source";
 import { record } from "@/services/history";
 import { getVersion } from "@/services/registry";
 import { snapshotOf } from "@/services/snapshot";
@@ -89,4 +93,52 @@ export async function seedVersion(over: Partial<SeedVersion> = {}): Promise<stri
     .returning({ id: modelVersions.id });
   if (status === "in_review") await addHistory(version.id, owner);
   return version.id;
+}
+
+const PACKAGE: Component = {
+  type: "pypi",
+  name: "torch",
+  version: "2.5.0",
+  release: null,
+  sourceName: null,
+  sourceVersion: null,
+  isInternal: false,
+};
+
+export const advisory = (id: string, over: Partial<Advisory> = {}): Advisory => ({
+  id,
+  aliases: [],
+  summary: `Problem ${id}`,
+  severity: "high",
+  isExploited: false,
+  isMalicious: false,
+  fixedIn: [],
+  url: `https://osv.dev/vulnerability/${id}`,
+  ...over,
+});
+
+/** Gives a draft one package, as its owner. */
+export async function seedComponents(versionId: string, count = 1): Promise<void> {
+  const { revision, model } = await getVersion(ownerDb, versionId);
+  const actor = { id: model.ownerId, role: "model_owner" } as const;
+  const more = Array.from({ length: count - 1 }, (_, i) => ({ ...PACKAGE, name: `package-${i}` }));
+  await saveComponents(ownerDb, actor, versionId, { components: [PACKAGE, ...more], file: null, expectedRevision: revision });
+}
+
+/** Stores what a check of this one version would. A real one would also change the versions of other tests. */
+export async function seedCheck(versionId: string, advisories: readonly Advisory[], now = new Date()): Promise<void> {
+  const component = { key: componentKey(PACKAGE), name: PACKAGE.name, version: PACKAGE.version, advisories };
+  await ownerDb.transaction(async (tx) => {
+    await syncFindings(tx, versionId, "OSV", [component], now);
+    await tx.update(versionComponents).set({ checkedAt: now }).where(eq(versionComponents.versionId, versionId));
+    await tx.update(modelVersions).set({ vulnerabilitiesCheckedAt: now }).where(eq(modelVersions.id, versionId));
+  });
+}
+
+/** A draft with one package that has these vulnerabilities. */
+export async function seedFindings(advisories: readonly Advisory[], over: Partial<SeedVersion> = {}): Promise<string> {
+  const versionId = await seedVersion(over);
+  await seedComponents(versionId);
+  await seedCheck(versionId, advisories);
+  return versionId;
 }

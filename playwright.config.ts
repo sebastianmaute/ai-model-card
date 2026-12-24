@@ -39,6 +39,8 @@ export default defineConfig({
       BETTER_AUTH_URL: baseURL,
       TRUSTED_PROXIES: "",
       EVIDENCE_KEY_FILE: keyFile,
+      // Only changes what the pages say. The web app itself never contacts a source.
+      VULNERABILITY_SOURCE: "osv",
     },
   },
 });

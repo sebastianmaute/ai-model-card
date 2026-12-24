@@ -176,8 +176,9 @@ describe("answers from the version before", () => {
   test("are stored as new answers of the person who takes them over", async () => {
     const { approver, first, second } = await twoVersions("not_affected", "confirm");
     const admin = await makeUser("admin", "Ada");
-    const { answers } = await suggestionsFor(db, second);
-    expect(answers[0]).toMatchObject({ fromVersion: "1.0", reason: "Because", actorName: "Test model_owner" });
+    const { answers, fromVersion } = await suggestionsFor(db, second);
+    expect(fromVersion).toBe("1.0");
+    expect(answers[0]).toMatchObject({ reason: "Because", actorName: "Test model_owner" });
     const chosen = { answerIds: answers.map(({ answerId }) => answerId), findingIds: [] };
     await takeOver(db, admin, second, chosen);
     const [, finding] = await listFindings(db, second);
@@ -240,5 +241,5 @@ test("findings by hand are taken over without their answers", async () => {
 
 test("the first version has no suggestions", async () => {
   const { versionId } = await makeListed(python("torch"));
-  expect(await suggestionsFor(db, versionId)).toEqual({ answers: [], manual: [] });
+  expect(await suggestionsFor(db, versionId)).toEqual({ fromVersion: null, answers: [], manual: [] });
 });

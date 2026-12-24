@@ -48,6 +48,9 @@ export type FindingState = Readonly<{
 /** "unknown" could be anything, so it is not below "medium". */
 const RANKS: Readonly<Record<Severity, number>> = { low: 1, medium: 2, unknown: 3, high: 4, critical: 5 };
 
+/** For sorting. Positive if the first one is worse. */
+export const compareSeverity = (a: Severity, b: Severity): number => RANKS[a] - RANKS[b];
+
 /** The worst of several. "unknown" only if nothing else is known. */
 export function highestSeverity(severities: readonly Severity[]): Severity {
   const known = severities.filter((severity) => severity !== "unknown");

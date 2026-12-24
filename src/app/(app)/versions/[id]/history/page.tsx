@@ -6,7 +6,7 @@ import { SECTIONS } from "@/domain/card";
 import { requireActor } from "@/lib/actor";
 import { formatDateTime } from "@/lib/dates";
 import { detailRows } from "@/lib/detail-rows";
-import { ANSWER_LABELS, HISTORY_LABELS, RISK_LABELS } from "@/lib/labels";
+import { ANSWER_LABELS, HISTORY_LABELS, RISK_LABELS, SEVERITY_LABELS } from "@/lib/labels";
 import { orNotFound } from "@/lib/pages";
 import { versionHistory, type HistoryRow } from "@/services/queries";
 import { getVersion } from "@/services/registry";
@@ -22,7 +22,7 @@ function FoundVulnerabilities({ serious }: CheckSnapshot) {
       <ul className="mt-2 flex flex-col gap-1 rounded-md bg-muted p-3 text-sm wrap-anywhere">
         {serious.map(({ findingId, vulnerabilityId, component, severity, isExploited }) => (
           <li key={findingId}>
-            {vulnerabilityId} in {component}: severity {severity}
+            {vulnerabilityId} in {component}: severity {SEVERITY_LABELS[severity]}
             {isExploited && ", exploited"}
           </li>
         ))}
@@ -58,7 +58,7 @@ function AddedFindings({ added }: AddedSnapshot) {
       <ul className="mt-2 flex flex-col gap-1 rounded-md bg-muted p-3 text-sm wrap-anywhere">
         {added.map(({ id, title, severity }) => (
           <li key={id}>
-            {title}: severity {severity}
+            {title}: severity {SEVERITY_LABELS[severity]}
           </li>
         ))}
       </ul>

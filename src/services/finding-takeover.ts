@@ -19,11 +19,15 @@ export type Suggestion = Readonly<{
   answer: Answer;
   reason: string;
   actorName: string;
-  fromVersion: string;
 }>;
-export type Suggestions = Readonly<{ answers: readonly Suggestion[]; manual: readonly FindingDetail[] }>;
+export type Suggestions = Readonly<{
+  /** The name of the version before, if there is one. */
+  fromVersion: string | null;
+  answers: readonly Suggestion[];
+  manual: readonly FindingDetail[];
+}>;
 
-const NOTHING: Suggestions = { answers: [], manual: [] };
+const NOTHING: Suggestions = { fromVersion: null, answers: [], manual: [] };
 const PREFIX = /^Taken over from version .{1,50}?: /;
 
 const namesOf = ({ vulnerabilityId, aliases }: FindingDetail): readonly string[] => [
@@ -58,13 +62,13 @@ async function suggest(db: DbOrTx, { id, model, createdAt }: VersionDetail): Pro
     if (!before?.answer || !before.state.latestAnswerId) return [];
     const { answer, reason, actorName } = before.answer;
     const answerId = before.state.latestAnswerId;
-    return [{ answerId, finding, answer, reason: reason ?? "", actorName, fromVersion: previous.label }];
+    return [{ answerId, finding, answer, reason: reason ?? "", actorName }];
   });
   const manual = earlier.filter(
     (finding) =>
       finding.kind === "manual" && !current.some((other) => other.kind === "manual" && isSameProblem(finding, other)),
   );
-  return { answers, manual };
+  return { fromVersion: previous.label, answers, manual };
 }
 
 /** What could be taken over from the version that was created before this one. */
@@ -98,9 +102,9 @@ export async function takeOver(db: Db, actor: Actor, versionId: string, input: T
       throw new StaleEdit(OUTDATED);
     }
     const stored = new Map((await readFindings(tx, target.versionId, true)).map((finding) => [finding.row.id, finding]));
-    const events = answers.flatMap(({ finding, answer, reason, fromVersion }) => {
+    const events = answers.flatMap(({ finding, answer, reason }) => {
       const found = stored.get(finding.id);
-      const text = `Taken over from version ${fromVersion}: ${reason.replace(PREFIX, "")}`;
+      const text = `Taken over from version ${offered.fromVersion}: ${reason.replace(PREFIX, "")}`;
       return found ? [{ finding: found, kind: "answer" as const, answer, reason: text }] : [];
     });
     if (manual.length > 0) await insertManual(tx, target, actor, manual);
