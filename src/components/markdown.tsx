@@ -1,7 +1,7 @@
-import ReactMarkdown, { type Components } from "react-markdown";
+import type { Components, Options } from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
-import { isTooComplex } from "@/lib/markdown-limits";
+import { formatMarkdown } from "@/lib/format-markdown";
 
 // Section titles are second-level headings, so headings inside the text start below them.
 const COMPONENTS: Components = {
@@ -19,12 +19,20 @@ const COMPONENTS: Components = {
   input: ({ checked }) => <span>{checked ? "☑" : "☐"}</span>,
 };
 
+const OPTIONS: Options = {
+  remarkPlugins: [remarkGfm],
+  rehypePlugins: [rehypeSanitize],
+  disallowedElements: ["img"],
+  components: COMPONENTS,
+};
+
 /**
  * Shows card text. HTML in the text is not interpreted, and images are left out,
  * because loading them would tell other servers who reads the card.
  */
 export function Markdown({ text }: { text: string }) {
-  if (isTooComplex(text)) {
+  const formatted = formatMarkdown(text, OPTIONS);
+  if (formatted === null) {
     return (
       <div className="flex flex-col gap-2">
         <p className="text-sm text-muted-foreground">
@@ -34,16 +42,5 @@ export function Markdown({ text }: { text: string }) {
       </div>
     );
   }
-  return (
-    <div className="markdown">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeSanitize]}
-        disallowedElements={["img"]}
-        components={COMPONENTS}
-      >
-        {text}
-      </ReactMarkdown>
-    </div>
-  );
+  return <div className="markdown">{formatted}</div>;
 }

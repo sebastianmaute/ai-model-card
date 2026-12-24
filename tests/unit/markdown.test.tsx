@@ -60,6 +60,11 @@ test.each([
   ["underlined headings with empty lines", "a\n=\n\n".repeat(20_000)],
   ["underlined headings with some empty lines", `${"a\n=\n".repeat(1_000)}\n`.repeat(24)],
   ["as many underlined headings as allowed", "a\n=\n\n".repeat(1_000)],
+  ["one open bracket", `[${"a\n".repeat(49_000)}`],
+  ["nested brackets", `${"[".repeat(200)}${"a\n".repeat(49_000)}${"]".repeat(200)}`],
+  ["a bracket that seems closed", `[\`]\`${" a".repeat(45_000)}`],
+  ["punctuation after a web address", `www.a.b${"!".repeat(90_000)}a`],
+  ["many wide tables", `${"|a".repeat(130)}\n${"|-".repeat(130)}\n${"a\n".repeat(140)}\n`.repeat(120)],
   ["HTML in lines", "<a\n".repeat(33_000)],
   ["as much HTML in lines as allowed, in many paragraphs", `${"<a\n".repeat(1_000)}\n`.repeat(33)],
   ["underlined headings in quotes", "> a\n> -\n".repeat(12_000)],
@@ -84,3 +89,11 @@ test("long but ordinary text is formatted", () => {
   const headings = "Title\n=====\nText\n\n".repeat(500);
   for (const text of [paragraphs, table, headings, nested(10)]) expect(render(text)).not.toContain("too complex to format");
 });
+
+test("a text that took too long is not tried again at once", () => {
+  const text = `[${"b\n".repeat(49_000)}`;
+  render(text);
+  const start = performance.now();
+  expect(render(text)).toContain("too complex to format");
+  expect(performance.now() - start).toBeLessThan(500);
+}, 120_000);

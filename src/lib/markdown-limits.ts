@@ -1,5 +1,6 @@
 // Formatting Markdown takes much longer than its length suggests if containers are nested deeply,
 // or if one paragraph has thousands of emphasis marks or brackets. It would block the server for everyone.
+// These limits refuse what is known to be slow at once. The time limit in `format-markdown.ts` stops the rest.
 const MAX_LEVELS_PER_LINE = 20;
 const MAX_CONTAINERS = 5_000;
 const MAX_INDENT = 200;
@@ -10,7 +11,10 @@ const MAX_MARK_COST = 4_000 ** 2;
 const MAX_UNDERLINES = 1_000;
 /** A "<" that starts no complete tag is slow as well, but only together with others in the same paragraph. */
 const MAX_OPENING_BRACKETS = 1_000;
-/** Short table rows are filled up to the width of the header, so only columns times rows shows the size. */
+/**
+ * Short table rows are filled up to the width of the header, so only columns times rows shows the size.
+ * Counted for the whole text, because the page would become very large.
+ */
 const MAX_TABLE_CELLS = 20_000;
 
 const CONTAINERS = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))+/;
@@ -28,10 +32,10 @@ const indentOf = (line: string): number => {
   return spaces.length + countOf(spaces, /\t/g) * (TAB_WIDTH - 1);
 };
 
-function mayHaveTooManyCells(paragraph: string): boolean {
+function cellsIn(paragraph: string): number {
   const lines = paragraph.split(LINE_END);
   const columns = lines.reduce((most, line) => Math.max(most, countOf(line, /\|/g)), 0);
-  return columns * lines.length > MAX_TABLE_CELLS;
+  return columns * lines.length;
 }
 
 export function isTooComplex(text: string): boolean {
@@ -48,6 +52,6 @@ export function isTooComplex(text: string): boolean {
     cost > MAX_MARK_COST ||
     countOf(text, UNDERLINE) > MAX_UNDERLINES ||
     hasTooManyBrackets ||
-    paragraphs.some(mayHaveTooManyCells)
+    paragraphs.reduce((sum, paragraph) => sum + cellsIn(paragraph), 0) > MAX_TABLE_CELLS
   );
 }
