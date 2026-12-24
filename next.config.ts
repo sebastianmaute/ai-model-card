@@ -12,13 +12,13 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  // CLAUDE.md is written by hand. Without this, "next dev" adds its own files.
+  // CLAUDE.md is written by hand. Without these two settings, "next dev" adds its own files.
   agentRules: false,
   // pdfkit reads its own data files, which bundling would break.
   serverExternalPackages: ["pdfkit"],
   outputFileTracingIncludes: { "/versions/*/export/*": ["./assets/**"] },
   // A card has up to seven sections of 100,000 characters each.
-  experimental: { serverActions: { bodySizeLimit: "4mb" } },
+  experimental: { serverActions: { bodySizeLimit: "4mb" }, agentUpgrade: false },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },
