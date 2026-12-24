@@ -30,6 +30,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Answering findings counts as working on the version** (`WORK_ACTIONS` in `lifecycle.ts`), so whoever did it can neither confirm nor approve.
 - **A new source of vulnerabilities** implements `VulnerabilitySource` in `src/sources/source.ts`. It answers completely or throws a `SourceError`, says "unknown" for what it does not cover, and sends nothing but the `Lookup`. Choose it in `env.ts` and `scripts/check-vulnerabilities.ts`.
 - **Browser code must not reach `node:crypto`**, because its replacement breaks the security policy. In `src/domain/vulnerabilities`, only `ecosystems.ts`, `finding.ts` and `summary.ts` are safe there; from the others import types only.
+- **Settings from the app have no table.** The newest `change_settings` entry in the history is the setting, so write it only with `changeSettings`. `.env` wins for each value: read them only through `effectiveSettings`. `trustedSigners` is `null` if nobody ever chose any (any signer is accepted), and `[]` if none is trusted.
+- **PostgreSQL lock numbers** are in `src/services/locks.ts`. Take the settings lock before the history lock.
 - **All times come from the app's clock**, never from the database, so that tests can move it.
 - **The Better Auth admin plugin is not used.** It would add its own endpoints that change users without a history entry. `users.ts` does this instead, and protects the last active admin.
 - **New tables need explicit rights** for `modelcard_app` in a hand-written part of the migration, as in `drizzle/0001_*.sql` and `0004_*.sql`.
@@ -40,6 +42,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - Integration tests use one database per worker and empty it before each test. Browser tests share one database, so use `uniqueName`.
 - `seedVersion` in browser tests writes past the services. Except for `in_review`, such versions have no history, and the integrity check reports them.
-- Tests never contact OSV or CISA. `tests/osv-service.ts` stands in for both.
-- `vulnerability-journey.spec.ts` runs after all other browser tests, because the command it starts checks every version in the shared database.
+- Tests never contact OSV or CISA. `tests/osv-service.ts` stands in for both. They never contact a real timestamp provider either: use `createTimestampService`.
+- `vulnerability-journey.spec.ts` runs after the other browser tests, because the command it starts checks every version in the shared database. `settings.spec.ts` runs last, because it changes the settings for all of them.
 - PostgreSQL messages depend on the server's language. Compare error codes.
