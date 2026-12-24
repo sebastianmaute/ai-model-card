@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { sha256 } from "@/domain/chain";
 import { exportData } from "@/exports/data";
 import { toJson } from "@/exports/json";
 import { toMarkdown } from "@/exports/markdown";
@@ -56,3 +57,12 @@ test("long card spans pages", async () => {
   const card = { ...FULL_CARD, evaluation: "Long text. ".repeat(2000).slice(0, 20_000) };
   expect(pageCount(await toPdf(exportData(sampleVersion({ card }), TODAY)))).toBeGreaterThan(3);
 });
+
+test("text without spaces, such as a pasted picture, does not block the server", async () => {
+  // Hashes instead of one repeated part, because pdfkit remembers what it has measured before.
+  const pasted = Array.from({ length: 400 }, (_, i) => sha256(String(i))).join("");
+  const card = { ...FULL_CARD, evaluation: pasted };
+  const start = performance.now();
+  await toPdf(exportData(sampleVersion({ card }), TODAY));
+  expect(performance.now() - start).toBeLessThan(3_000);
+}, 60_000);

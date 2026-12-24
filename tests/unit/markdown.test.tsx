@@ -35,3 +35,42 @@ test("task lists are text, without unlabelled checkboxes", () => {
   expect(html).toContain("☑");
   expect(html).toContain("☐");
 });
+
+const nested = (levels: number) => Array.from({ length: levels }, (_, level) => `${"  ".repeat(level)}- a`).join("\n");
+
+test.each([
+  ["list markers in one line", `${"- ".repeat(2_000)}a`],
+  ["quotes in one line", `${">".repeat(5_000)}a`],
+  ["mixed markers in one line", `${"> - 1. ".repeat(1_000)}a`],
+  ["many lines with deep lists", `${"- ".repeat(20)}a\n`.repeat(2_000)],
+  ["indented lists", nested(300)],
+  ["emphasis", "*a_".repeat(10_000)],
+  ["emphasis in lines", "*a_\n".repeat(10_000)],
+  ["emphasis in lines that look like a table", "|*a_\n".repeat(10_000)],
+  ["emphasis in many paragraphs", `${"*a_".repeat(1_500)}\n\n`.repeat(20)],
+  ["strikethrough", "~a~~".repeat(20_000)],
+  ["brackets", "[a](".repeat(25_000)],
+  ["footnotes", "[^a]".repeat(25_000)],
+  ["code", Array.from({ length: 440 }, (_, i) => "`".repeat(i + 1)).join(" ")],
+  ["table columns", `${"|a".repeat(25_000)}\n${"|-".repeat(25_000)}`],
+  ["short rows below a wide table header", `${"|a".repeat(300)}\n${"|-".repeat(300)}\n${"a\n".repeat(10_000)}`],
+  ["web addresses", "www.a.b ".repeat(12_000)],
+  ["HTML", "<a ".repeat(33_000)],
+])("hard to format text is still shown, and quickly: %s", (_name, text) => {
+  const start = performance.now();
+  expect(render(text).length).toBeGreaterThan(100);
+  expect(performance.now() - start).toBeLessThan(2_000);
+}, 120_000);
+
+test("text that is not formatted is complete and says so", () => {
+  const text = `<b>Start</b>\n${"- ".repeat(100)}end`;
+  const html = render(text);
+  expect(html).toContain("too complex to format");
+  expect(html).toContain(`&lt;b&gt;Start&lt;/b&gt;\n${"- ".repeat(100)}end`);
+});
+
+test("long but ordinary text is formatted", () => {
+  const paragraphs = "This is **bold** and [a](https://x.test) text with `code`.\n\n".repeat(1_500);
+  const table = `| a | b |\n|---|---|\n${"| **1** | [x](https://x.test) |\n".repeat(500)}`;
+  for (const text of [paragraphs, table, nested(10)]) expect(render(text)).not.toContain("too complex to format");
+});

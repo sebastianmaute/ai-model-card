@@ -7,8 +7,20 @@ import { factsOfExport, warningOf } from "./facts";
 
 const FONT = join(process.cwd(), "assets", "DejaVuSans.ttf");
 
+/**
+ * pdfkit takes minutes to wrap very long text without spaces, such as a pasted picture, and blocks
+ * the server meanwhile. An invisible space lets it break such text.
+ */
+const LONG_RUN = /\S{80}(?=\S)/gu;
+const INVISIBLE_SPACE = "\u200b";
+
 /** pdfkit has no tab stops, and would draw a box for a carriage return. */
-const printable = (text: string): string => text.replaceAll("\r\n", "\n").replaceAll("\r", "\n").replaceAll("\t", "    ");
+const printable = (text: string): string =>
+  text
+    .replaceAll("\r\n", "\n")
+    .replaceAll("\r", "\n")
+    .replaceAll("\t", "    ")
+    .replaceAll(LONG_RUN, `$&${INVISIBLE_SPACE}`);
 
 /** Prints the card text as written, without interpreting Markdown. */
 export async function toPdf(data: ExportData): Promise<Buffer> {
