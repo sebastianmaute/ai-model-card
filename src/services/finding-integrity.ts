@@ -2,9 +2,9 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { DbOrTx } from "@/db/client";
 import { findingEvents, findings } from "@/db/schema";
 import { canonicalJson, sha256, type EntryContent } from "@/domain/chain";
-import { stateOf, type FindingEvent } from "@/domain/vulnerabilities/finding";
+import type { FindingEvent } from "@/domain/vulnerabilities/finding";
 import { fieldsOf, listOf, type Fields } from "@/lib/json-fields";
-import { factsFrom } from "./finding-rows";
+import { storedStateOf } from "./finding-rows";
 
 const EVENT_ACTIONS: readonly string[] = ["answer_findings", "confirm_answers", "refuse_answers"];
 
@@ -44,9 +44,9 @@ export async function findingDifferences(
 ): Promise<ReadonlyMap<string, readonly string[]>> {
   if (versionIds.length === 0) return new Map();
   const isWanted = inArray(findings.versionId, [...versionIds]);
-  const { versionId, id, severity, isExploited, isMalicious, isReported, answersCountFrom, mergedInto, status } = findings;
+  const { versionId, id, severity, isExploited, isMalicious, isReported, answersCountFrom, mergedInto, status, hasChanged } = findings;
   const rows = await db
-    .select({ versionId, id, severity, isExploited, isMalicious, isReported, answersCountFrom, mergedInto, status })
+    .select({ versionId, id, severity, isExploited, isMalicious, isReported, answersCountFrom, mergedInto, status, hasChanged })
     .from(findings)
     .where(isWanted);
   const { title, description, url, reporterId } = findings;
@@ -74,7 +74,8 @@ export async function findingDifferences(
       const isStatusRight = (rowsOf.get(version) ?? []).every((row) => {
         // A finding that became part of another one has no status of its own.
         if (row.mergedInto !== null) return true;
-        return stateOf(factsFrom(row), (eventsFor.get(row.id) ?? []).map(({ event }) => event)).status === row.status;
+        const right = storedStateOf(row, (eventsFor.get(row.id) ?? []).map(({ event }) => event));
+        return right.status === row.status && right.hasChanged === row.hasChanged;
       });
       return [
         version,

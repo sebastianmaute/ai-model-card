@@ -97,7 +97,7 @@ export function vulnerabilityData(
       isSwitchedOn,
       components: { count: components.length, skipped, unchecked: 0 },
       checkedAt: new Date(now.getTime() - 86_400_000),
-      findings: tallyOf(findings.map(({ state, isSerious }) => ({ status: state.status, isSerious, count: 1 }))),
+      findings: tallyOf(findings.map(({ state, isSerious }) => ({ status: state.status, isSerious, hasChanged: state.hasChanged, count: 1 }))),
       now,
     }),
   };

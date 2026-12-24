@@ -19,7 +19,7 @@ import { parseId } from "./input";
 type Signed = Readonly<{ reason: string | null; actorName: string; at: string }>;
 
 export type FindingDetail = Readonly<
-  Omit<StoredFinding, "versionId" | "answersCountFrom" | "mergedInto" | "status" | "reporterId">
+  Omit<StoredFinding, "versionId" | "answersCountFrom" | "mergedInto" | "status" | "hasChanged" | "reporterId">
 > &
   Readonly<{
     reporterName: string | null;
@@ -106,10 +106,16 @@ export async function summariesFor(
     .where(inArray(versionComponents.versionId, ids))
     .groupBy(versionComponents.versionId);
   const groups = await db
-    .select({ versionId: findings.versionId, status: findings.status, isSerious: isSeriousInSql, count: count() })
+    .select({
+      versionId: findings.versionId,
+      status: findings.status,
+      isSerious: isSeriousInSql,
+      hasChanged: findings.hasChanged,
+      count: count(),
+    })
     .from(findings)
     .where(and(inArray(findings.versionId, ids), isCurrent(db)))
-    .groupBy(findings.versionId, findings.status, isSeriousInSql);
+    .groupBy(findings.versionId, findings.status, isSeriousInSql, findings.hasChanged);
   const componentsOf = new Map(components.map((row) => [row.versionId, row]));
   const groupsOf = Map.groupBy(groups, ({ versionId }) => versionId);
   return new Map(

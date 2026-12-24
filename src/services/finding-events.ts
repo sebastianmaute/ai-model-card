@@ -4,8 +4,8 @@ import type { Db, Tx } from "@/db/client";
 import { findingEvents, findings, modelVersions, type AddedFinding, type HistoryAction } from "@/db/schema";
 import { InvalidTransition, PermissionDenied } from "@/domain/errors";
 import type { Actor, VersionFacts } from "@/domain/lifecycle";
-import { isOpenForAnswers, stateOf, type FindingEvent, type FindingStatus } from "@/domain/vulnerabilities/finding";
-import { factsFrom, type FindingWithEvents, type StoredFinding } from "./finding-rows";
+import { isOpenForAnswers, type FindingEvent } from "@/domain/vulnerabilities/finding";
+import { storedStateOf, type FindingWithEvents, type StoredFinding } from "./finding-rows";
 import { record } from "./history";
 import { parseId } from "./input";
 import { factsOf, getVersion, type VersionDetail } from "./registry";
@@ -60,12 +60,16 @@ export async function addEvents(
     return { finding, row: { ...event, at }, event: { ...event, at: at.toISOString() } };
   });
   await tx.insert(findingEvents).values(added.map(({ row }) => row));
-  const byStatus = Map.groupBy(
-    added,
-    ({ finding, event }): FindingStatus => stateOf(factsFrom(finding.row), [...finding.events, event]).status,
-  );
-  for (const [status, group] of byStatus) {
-    await tx.update(findings).set({ status }).where(inArray(findings.id, group.map(({ event }) => event.findingId)));
+  const byState = Map.groupBy(added, ({ finding, event }) => {
+    const { status, hasChanged } = storedStateOf(finding.row, [...finding.events, event]);
+    return `${status} ${hasChanged}`;
+  });
+  for (const group of byState.values()) {
+    const [{ finding, event }] = group;
+    await tx
+      .update(findings)
+      .set(storedStateOf(finding.row, [...finding.events, event]))
+      .where(inArray(findings.id, group.map(({ event: { findingId } }) => findingId)));
   }
   const events = added.map(({ finding, event }) => ({ ...event, about: nameOf(finding.row) }));
   await record(tx, { action, actorId: actor.id, ...target, reason, snapshot: { events } });

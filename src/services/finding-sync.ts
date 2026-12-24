@@ -2,9 +2,9 @@ import { eq, inArray } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { findings, type CheckSnapshot } from "@/db/schema";
 import { canonicalJson } from "@/domain/chain";
-import { isGettingWorse, isSerious, mergedCountFrom, stateOf } from "@/domain/vulnerabilities/finding";
+import { isGettingWorse, isSerious, mergedCountFrom } from "@/domain/vulnerabilities/finding";
 import type { Advisory } from "@/sources/source";
-import { factsFrom, readFindings, type FindingWithEvents, type StoredFinding } from "./finding-rows";
+import { factsFrom, readFindings, storedStateOf, type FindingWithEvents, type StoredFinding } from "./finding-rows";
 
 /** PostgreSQL allows 65,535 values per statement. */
 const ROWS_PER_INSERT = 1_000;
@@ -50,9 +50,6 @@ const describe = (row: Pick<StoredFinding, "vulnerabilityId" | "componentName" |
   isExploited: row.isExploited,
 });
 
-const statusOf = (row: Omit<StoredFinding, "id" | "status">, events: FindingWithEvents["events"]) =>
-  stateOf(factsFrom(row), events).status;
-
 /** Writes a finding if anything about it is different. */
 async function update(tx: Tx, before: StoredFinding, after: StoredFinding): Promise<void> {
   if (canonicalJson(textual(before)) === canonicalJson(textual(after))) return;
@@ -97,13 +94,13 @@ async function syncComponent(
   const serious: SeriousFinding[] = [];
   for (const { row, events } of groups.get(undefined) ?? []) {
     const gone = { ...row, isReported: false };
-    await update(tx, row, { ...gone, status: statusOf(gone, events) });
+    await update(tx, row, { ...gone, ...storedStateOf(gone, events) });
   }
   for (const [advisory, group] of groups) {
     if (!advisory) continue;
     const { row, events } = await join(tx, group, now);
     const next = { ...row, ...contentOf(advisory), componentName: component.name };
-    await update(tx, row, { ...next, status: statusOf(next, events) });
+    await update(tx, row, { ...next, ...storedStateOf(next, events) });
     if (isGettingWorse(factsFrom(row), factsFrom(next))) serious.push({ findingId: row.id, ...describe(next) });
   }
   return { created: advisories.filter((advisory) => !groups.has(advisory)), serious };
@@ -148,7 +145,7 @@ export async function syncFindings(
           firstSeenAt: now,
           mergedInto: null,
         };
-        return { ...row, status: statusOf(row, []) };
+        return { ...row, ...storedStateOf(row, []) };
       }),
     );
   }

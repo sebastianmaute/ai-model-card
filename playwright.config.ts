@@ -18,6 +18,9 @@ if (!existsSync(keyFile)) {
   writeFileSync(keyFile, privateKey.export({ type: "pkcs8", format: "pem" }));
 }
 
+// Runs the vulnerability check, which changes the versions of all tests.
+const JOURNEY = "vulnerability-journey.spec.ts";
+
 export default defineConfig({
   testDir: "tests/e2e",
   fullyParallel: true,
@@ -27,7 +30,8 @@ export default defineConfig({
   use: { baseURL, trace: "retain-on-failure" },
   projects: [
     { name: "setup", testMatch: /.*\.setup\.ts/ },
-    { name: "chromium", use: { ...devices["Desktop Chrome"] }, dependencies: ["setup"] },
+    { name: "chromium", use: { ...devices["Desktop Chrome"] }, dependencies: ["setup"], testIgnore: JOURNEY },
+    { name: "journey", use: { ...devices["Desktop Chrome"] }, dependencies: ["chromium"], testMatch: JOURNEY },
   ],
   webServer: {
     // The production build, because the security policy differs in development.

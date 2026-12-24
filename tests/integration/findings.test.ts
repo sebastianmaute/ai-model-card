@@ -264,6 +264,22 @@ describe("approval", () => {
   });
 });
 
+test("a version is not clean once a settled finding got worse, until someone looks at it again", async () => {
+  const prepared = await withFindings("CVE-1");
+  const { owner, versionId, osv } = prepared;
+  const approver = await makeUser("approver");
+  const summary = () => summaryFor(db, versionId, { isSwitchedOn: true, now: new Date() });
+  await answer(owner, prepared);
+  await decide(approver, versionId, "confirm");
+  expect(await summary()).toMatchObject({ changed: 0, isClean: true });
+  osv.data.exploited.push("CVE-1");
+  await osv.check();
+  expect(await summary()).toMatchObject({ changed: 1, unanswered: 0, isClean: false });
+  await answer(owner, prepared);
+  await decide(approver, versionId, "confirm");
+  expect(await summary()).toMatchObject({ changed: 0, isClean: true });
+});
+
 describe("integrity", () => {
   const tamper = (statement: string) =>
     ownerPool.query(`BEGIN; ALTER TABLE finding_events DISABLE TRIGGER USER; ${statement};
@@ -280,6 +296,7 @@ describe("integrity", () => {
       "answers to findings, status of findings",
     ],
     ["status changed", "UPDATE findings SET status = 'not_affected'", "status of findings"],
+    ["warning changed", "UPDATE findings SET has_changed = true", "status of findings"],
   ])("an answer that was %s in the database is found", async (_name, statement, what) => {
     const prepared = await withFindings("CVE-1");
     await answer(prepared.owner, prepared);

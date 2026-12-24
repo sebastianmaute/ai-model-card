@@ -12,6 +12,8 @@ export type FindingTally = Readonly<{
   minor: number;
   waiting: number;
   affected: number;
+  /** Got worse since their answer became valid. They are also counted by their status. */
+  changed: number;
 }>;
 
 export type SummaryInput = Readonly<{
@@ -36,7 +38,7 @@ export type VulnerabilitySummary = FindingTally &
     isClean: boolean;
   }>;
 
-type Group = Readonly<{ status: FindingStatus; isSerious: boolean; count: number }>;
+type Group = Readonly<{ status: FindingStatus; isSerious: boolean; hasChanged: boolean; count: number }>;
 
 export function tallyOf(groups: readonly Group[]): FindingTally {
   const total = (isWanted: (group: Group) => boolean): number =>
@@ -46,6 +48,7 @@ export function tallyOf(groups: readonly Group[]): FindingTally {
     minor: total(({ status, isSerious }) => status === "open" && !isSerious),
     waiting: total(({ status }) => status === "waiting"),
     affected: total(({ status }) => status === "affected"),
+    changed: total(({ hasChanged }) => hasChanged),
   };
 }
 
@@ -61,16 +64,17 @@ function coverageOf({ status, isSwitchedOn, components, checkedAt, now }: Summar
 /** The only place that decides whether a version has no known vulnerabilities. */
 export function summaryOf(input: SummaryInput): VulnerabilitySummary {
   const coverage = coverageOf(input);
-  const { unanswered, minor, waiting, affected } = input.findings;
+  const { unanswered, minor, waiting, affected, changed } = input.findings;
   return {
     unanswered,
     minor,
     waiting,
     affected,
+    changed,
     coverage,
     components: input.components.count,
     notChecked: input.components.skipped + input.components.unchecked,
     checkedAt: input.checkedAt,
-    isClean: coverage === "complete" && unanswered + minor + waiting + affected === 0,
+    isClean: coverage === "complete" && unanswered + minor + waiting + affected + changed === 0,
   };
 }

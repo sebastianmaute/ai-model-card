@@ -214,8 +214,9 @@ export const findings = pgTable(
     firstSeenAt: time("first_seen_at").notNull(),
     /** Set if this turned out to be the same vulnerability as another finding, which then stands for both. */
     mergedInto: uuid("merged_into").references((): AnyPgColumn => findings.id),
-    /** The result of `stateOf`, stored for filters. Written with every event and check. */
+    /** This and `hasChanged` are the result of `stateOf`, stored for filters and counts. Written with every event and check. */
     status: text("status", { enum: FINDING_STATUSES }).notNull(),
+    hasChanged: boolean("has_changed").notNull().default(false),
   },
   (t) => [
     uniqueIndex("findings_unique")

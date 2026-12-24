@@ -1,7 +1,7 @@
 import { asc, eq, getTableColumns, isNull, and, or, exists, sql, type SQL } from "drizzle-orm";
 import type { DbOrTx } from "@/db/client";
 import { findingEvents, findings, versionComponents } from "@/db/schema";
-import type { FindingEvent, FindingFacts } from "@/domain/vulnerabilities/finding";
+import { stateOf, type FindingEvent, type FindingFacts } from "@/domain/vulnerabilities/finding";
 
 export type StoredFinding = typeof findings.$inferSelect;
 /** A finding with its events, including those of findings that were joined into it. */
@@ -14,6 +14,15 @@ export const factsFrom = (row: Omit<FindingFacts, "answersCountFrom"> & { answer
   isReported: row.isReported,
   answersCountFrom: row.answersCountFrom?.toISOString() ?? null,
 });
+
+/** The columns that repeat the result of `stateOf`. They have to be written with every event and check. */
+export function storedStateOf(
+  row: Parameters<typeof factsFrom>[0],
+  events: readonly FindingEvent[],
+): Pick<StoredFinding, "status" | "hasChanged"> {
+  const { status, hasChanged } = stateOf(factsFrom(row), events);
+  return { status, hasChanged };
+}
 
 /** The same rule as `isSerious`, in SQL, to count and filter without reading all findings. */
 export const isSeriousInSql = sql<boolean>`(${findings.isExploited} OR ${findings.isMalicious} OR ${findings.severity} NOT IN ('medium', 'low'))`;

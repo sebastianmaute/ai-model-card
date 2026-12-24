@@ -1,0 +1,1 @@
+ALTER TABLE "findings" ADD COLUMN "has_changed" boolean DEFAULT false NOT NULL;
