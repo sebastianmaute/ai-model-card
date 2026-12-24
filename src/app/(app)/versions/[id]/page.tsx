@@ -8,10 +8,12 @@ import { Button } from "@/components/ui/button";
 import { WorkflowButtons } from "@/components/workflow-buttons";
 import { getDb } from "@/db/client";
 import { SECTIONS } from "@/domain/card";
+import type { Details } from "@/domain/details";
 import { ACTIONS, can, canManage, effectiveStatus, type Status } from "@/domain/lifecycle";
 import { EXPORT_FORMATS } from "@/exports/formats";
 import { requireActor } from "@/lib/actor";
 import { formatDate, formatDateTime, todayUtc } from "@/lib/dates";
+import { detailRows } from "@/lib/detail-rows";
 import { ORIGIN_LABELS, RISK_LABELS } from "@/lib/labels";
 import { orNotFound } from "@/lib/pages";
 import { factsOf, getVersion, type VersionDetail } from "@/services/registry";
@@ -39,6 +41,25 @@ function Facts({ version }: { version: VersionDetail }) {
       {version.approvedAt && <Fact label="Approved on">{formatDateTime(version.approvedAt)}</Fact>}
       {version.expiresOn && <Fact label="Valid until (review due)">{formatDate(version.expiresOn)}</Fact>}
     </dl>
+  );
+}
+
+function ModelDetails({ details }: { details: Details }) {
+  const rows = detailRows(details);
+  if (rows.length === 0) return null;
+  return (
+    <section aria-labelledby="details" className="flex max-w-3xl flex-col gap-2">
+      <h2 id="details" className="text-lg font-semibold">
+        Model details
+      </h2>
+      <dl className="flex flex-col gap-3">
+        {rows.map(([key, label, value]) => (
+          <Fact key={key} label={label}>
+            <span className="wrap-anywhere whitespace-pre-wrap">{value}</span>
+          </Fact>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -137,6 +158,7 @@ export default async function VersionPage({ params }: PageProps<"/versions/[id]"
           )}
         </section>
       ))}
+      <ModelDetails details={version.details} />
     </article>
   );
 }

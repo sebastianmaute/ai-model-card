@@ -5,6 +5,7 @@ import { users } from "@/db/auth-schema";
 import type { Db, DbOrTx } from "@/db/client";
 import { historyEntries, models, modelVersions } from "@/db/schema";
 import { SECTIONS, type Card, type SectionKey } from "@/domain/card";
+import { isWebAddress, type Details } from "@/domain/details";
 import { InvalidTransition, NotFound, PermissionDenied, StaleEdit, ValidationFailed } from "@/domain/errors";
 import {
   ORIGINS,
@@ -22,6 +23,9 @@ import { parseId, parseInput, text, violatedUniqueRule } from "./input";
 const MAX_NAME_LENGTH = 200;
 const MAX_LABEL_LENGTH = 50;
 const MAX_SECTION_LENGTH = 100_000;
+const MAX_DETAIL_LENGTH = 2_000;
+const MAX_DATASETS_LENGTH = 20_000;
+const MAX_RETENTION_MONTHS = 1_200;
 
 const label = text(MAX_LABEL_LENGTH).trim().min(1, "Enter a version.");
 const risk = z.enum(RISKS, "Choose a risk level.");
@@ -46,7 +50,26 @@ const card = z.object(
     ReturnType<typeof text>
   >,
 );
-const cardEdit = z.object({ card, risk, expectedRevision: z.int() });
+const detail = text(MAX_DETAIL_LENGTH).trim();
+const details = z.object({
+  license: detail,
+  baseModel: detail,
+  datasets: text(MAX_DATASETS_LENGTH).trim(),
+  downloadUrl: detail.refine((url) => url === "" || isWebAddress(url), "Enter an address that starts with https://."),
+  sha256: detail
+    .toLowerCase()
+    .refine((hash) => hash === "" || /^[0-9a-f]{64}$/.test(hash), "Enter the 64 hexadecimal digits of the hash."),
+  logLocation: detail,
+  logRetentionMonths: z
+    .int("Enter a whole number of months.")
+    .min(1, "Enter at least 1 month.")
+    .max(MAX_RETENTION_MONTHS, `Enter at most ${MAX_RETENTION_MONTHS} months.`)
+    .nullable(),
+});
+const cardEdit = z.object({ card, risk, expectedRevision: z.int(), details: details.optional() });
+
+/** Without `details`, a save leaves them as they are. */
+export type CardEdit = Readonly<{ card: Card; risk: Risk; expectedRevision: number; details?: Details }>;
 
 export type NewModel = Readonly<{
   name: string;
@@ -64,6 +87,7 @@ export type VersionDetail = Readonly<{
   status: StoredStatus;
   revision: number;
   card: Card;
+  details: Details;
   submitterId: string | null;
   approverId: string | null;
   approverName: string | null;
@@ -89,6 +113,16 @@ const cardOf = (row: Card): Card => ({
   limitations: row.limitations,
   risks: row.risks,
   contacts: row.contacts,
+});
+
+const detailsOf = (row: Details): Details => ({
+  license: row.license,
+  baseModel: row.baseModel,
+  datasets: row.datasets,
+  downloadUrl: row.downloadUrl,
+  sha256: row.sha256,
+  logLocation: row.logLocation,
+  logRetentionMonths: row.logRetentionMonths,
 });
 
 async function requireEligibleOwner(db: DbOrTx, ownerId: string): Promise<void> {
@@ -130,7 +164,7 @@ export async function createModel(
   }
 }
 
-/** Starts a draft from the card and risk of the model's newest version. */
+/** Starts a draft from the card, details and risk of the model's newest version. */
 export async function createVersion(db: Db, actor: Actor, modelId: string, newLabel: string): Promise<string> {
   const id = parseId(modelId);
   try {
@@ -149,7 +183,15 @@ export async function createVersion(db: Db, actor: Actor, modelId: string, newLa
       const createdAt = new Date(Math.max(Date.now(), latest.createdAt.getTime() + 1));
       const [{ versionId }] = await tx
         .insert(modelVersions)
-        .values({ ...cardOf(latest), modelId: id, label: input.label, risk: latest.risk, status: "draft", createdAt })
+        .values({
+          ...cardOf(latest),
+          ...detailsOf(latest),
+          modelId: id,
+          label: input.label,
+          risk: latest.risk,
+          status: "draft",
+          createdAt,
+        })
         .returning({ versionId: modelVersions.id });
       await record(tx, { action: "create", actorId: actor.id, modelId: id, versionId });
       return versionId;
@@ -164,7 +206,7 @@ export async function saveCard(
   db: Db,
   actor: Actor,
   versionId: string,
-  input: Readonly<{ card: Card; risk: Risk; expectedRevision: number }>,
+  input: CardEdit,
 ): Promise<void> {
   const id = parseId(versionId);
   const edit = parseInput(cardEdit, input);
@@ -175,7 +217,7 @@ export async function saveCard(
     // The conditions are checked again here, because someone else may have been faster.
     const saved = await tx
       .update(modelVersions)
-      .set({ ...edit.card, risk: edit.risk, revision: edit.expectedRevision + 1 })
+      .set({ ...edit.card, ...edit.details, risk: edit.risk, revision: edit.expectedRevision + 1 })
       .where(
         and(
           eq(modelVersions.id, id),
@@ -212,6 +254,7 @@ export async function getVersion(db: DbOrTx, versionId: string): Promise<Version
     status: version.status,
     revision: version.revision,
     card: cardOf(version),
+    details: detailsOf(version),
     submitterId: version.submitterId,
     approverId: version.approverId,
     approverName: row.approverName,

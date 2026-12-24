@@ -20,7 +20,13 @@ export default async function EditCardPage({ params }: PageProps<"/versions/[id]
       <h1 className="text-2xl font-semibold">
         Edit {version.model.name} {version.label}
       </h1>
-      <CardForm versionId={id} card={version.card} risk={version.risk} revision={version.revision} />
+      <CardForm
+        versionId={id}
+        card={version.card}
+        details={version.details}
+        risk={version.risk}
+        revision={version.revision}
+      />
     </div>
   );
 }

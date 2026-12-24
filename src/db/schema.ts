@@ -13,12 +13,13 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { Card } from "@/domain/card";
+import type { Details } from "@/domain/details";
 import { ORIGINS, RISKS, STORED_STATUSES, type Action, type Risk, type Role } from "@/domain/lifecycle";
 import { users } from "./auth-schema";
 import { oneOf, time } from "./columns";
 
 /** What a card said when it was submitted or decided on. */
-export type CardSnapshot = Card & Readonly<{ risk: Risk }>;
+export type CardSnapshot = Card & Details & Readonly<{ risk: Risk }>;
 /** What an account looked like after a change. Never contains a password. */
 export type AccountSnapshot = Readonly<{ role: Role; isActive: boolean }>;
 
@@ -66,6 +67,13 @@ export const modelVersions = pgTable(
     limitations: text("limitations").notNull().default(""),
     risks: text("risks").notNull().default(""),
     contacts: text("contacts").notNull().default(""),
+    license: text("license").notNull().default(""),
+    baseModel: text("base_model").notNull().default(""),
+    datasets: text("datasets").notNull().default(""),
+    downloadUrl: text("download_url").notNull().default(""),
+    sha256: text("sha256").notNull().default(""),
+    logLocation: text("log_location").notNull().default(""),
+    logRetentionMonths: integer("log_retention_months"),
     /** Counts up with every edit, so that outdated pages can be refused. */
     revision: integer("revision").notNull().default(1),
     submitterId: uuid("submitter_id").references(() => users.id),

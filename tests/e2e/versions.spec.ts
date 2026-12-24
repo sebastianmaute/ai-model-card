@@ -202,6 +202,8 @@ test("exports can be downloaded", async ({ openAs }) => {
     ["PDF", "pdf"],
     ["Markdown", "md"],
     ["JSON", "json"],
+    ["CycloneDX", "cdx.json"],
+    ["SPDX", "spdx3.json"],
   ]) {
     const download = page.waitForEvent("download");
     await page.getByRole("link", { name: label, exact: true }).click();
@@ -213,4 +215,22 @@ test("retired card warns", async ({ openAs }) => {
   const page = await openAs("viewer");
   await page.goto(`/versions/${await seedVersion({ status: "retired" })}`);
   await expect(page.getByText("Do not use: this version is retired")).toBeVisible();
+});
+
+test("model details are saved and shown", async ({ openAs }) => {
+  const page = await openAs("model_owner");
+  const versionId = await seedVersion();
+  await page.goto(`/versions/${versionId}/edit`);
+  await page.getByLabel("Licence").fill("Apache-2.0");
+  await page.getByLabel("Datasets").fill("Mail 2025 https://x.test/d");
+  await page.getByLabel("SHA-256").fill("abc");
+  await page.getByLabel("Months the logs are kept").fill("12");
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(page.getByText("Enter the 64 hexadecimal digits of the hash.")).toBeVisible();
+  await page.getByLabel("SHA-256").fill("ab".repeat(32));
+  await page.getByRole("button", { name: "Save card" }).click();
+  const details = page.getByRole("region", { name: "Model details" });
+  for (const text of ["Apache-2.0", "Mail 2025", "ab".repeat(32), "12"]) await expect(details).toContainText(text);
+  await expectAccessible(page);
 });

@@ -4,13 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db/client";
-import type { Card } from "@/domain/card";
-import type { Risk } from "@/domain/lifecycle";
 import { runAction, type ActionResult } from "@/lib/action-result";
 import { requireActor } from "@/lib/actor";
 import { todayUtc } from "@/lib/dates";
 import { parseInput } from "@/services/input";
-import { createModel, createVersion, saveCard, type NewModel } from "@/services/registry";
+import { createModel, createVersion, saveCard, type CardEdit, type NewModel } from "@/services/registry";
 import { approve, reject, reopen, retire, submit, withdraw } from "@/services/workflow";
 
 const expectedRevision = z.int();
@@ -49,7 +47,7 @@ export async function createVersionAction(modelId: string, label: string): Promi
 
 export async function saveCardAction(
   versionId: string,
-  input: Readonly<{ card: Card; risk: Risk; expectedRevision: number }>,
+  input: CardEdit,
 ): Promise<ActionResult> {
   const actor = await requireActor();
   return runAction(async () => {

@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { historyEntries, modelVersions } from "@/db/schema";
 import { emptyCard } from "@/domain/card";
+import { emptyDetails } from "@/domain/details";
 import { InvalidTransition, NotFound, PermissionDenied, StaleEdit } from "@/domain/errors";
 import type { StoredStatus } from "@/domain/lifecycle";
 import { createModel, createVersion, factsOf, getVersion, saveCard } from "@/services/registry";
@@ -196,4 +197,49 @@ test("malformed id is not found", async () => {
   await expect(getVersion(db, "abc")).rejects.toThrow(NotFound);
   await expect(getVersion(db, crypto.randomUUID())).rejects.toThrow(NotFound);
   await expect(createVersion(db, owner, "abc", "1")).rejects.toThrow(NotFound);
+});
+
+const DETAILS = {
+  license: "Apache-2.0",
+  baseModel: "Llama 3",
+  datasets: "Mail 2025 https://x.test/d",
+  downloadUrl: "https://x.test/model.bin",
+  sha256: "AB".repeat(32),
+  logLocation: "Central log server",
+  logRetentionMonths: 12,
+};
+
+test("details are checked", async () => {
+  const owner = await makeUser("model_owner");
+  const versionId = await makeDraft(owner);
+  const save = (details: object) =>
+    saveCard(db, owner, versionId, {
+      card: FULL_CARD,
+      risk: "low",
+      expectedRevision: 2,
+      details: { ...emptyDetails, ...details },
+    });
+  for (const [field, value] of [
+    ["downloadUrl", "javascript:alert(1)"],
+    ["downloadUrl", "models/mail.bin"],
+    ["sha256", "abc"],
+    ["sha256", "zz".repeat(32)],
+    ["logRetentionMonths", 0],
+    ["logRetentionMonths", 1.5],
+  ] as const)
+    await expect(save({ [field]: value }), `${field} ${value}`).rejects.toMatchObject(fieldError(`details.${field}`));
+  await save({});
+  expect((await getVersion(db, versionId)).details).toEqual(emptyDetails);
+});
+
+test("details are copied to new versions, and kept when a save does not mention them", async () => {
+  const owner = await makeUser("model_owner");
+  const first = await makeDraft(owner);
+  const edit = { card: FULL_CARD, risk: "low" as const };
+  await saveCard(db, owner, first, { ...edit, expectedRevision: 2, details: DETAILS });
+  await saveCard(db, owner, first, { ...edit, expectedRevision: 3 });
+  const saved = { ...DETAILS, sha256: "ab".repeat(32) };
+  const { details, model } = await getVersion(db, first);
+  expect(details).toEqual(saved);
+  expect((await getVersion(db, await createVersion(db, owner, model.id, "2.0"))).details).toEqual(saved);
 });

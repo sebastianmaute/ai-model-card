@@ -3,10 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { saveCardAction } from "@/app/(app)/versions/[id]/actions";
+import { DetailsFields, readDetails } from "@/components/details-fields";
 import { Field, FormError, SelectField, useAction } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { SECTIONS, type Card, type SectionKey } from "@/domain/card";
+import type { Details } from "@/domain/details";
 import type { Risk } from "@/domain/lifecycle";
 import { RISK_LABELS } from "@/lib/labels";
 
@@ -20,9 +22,15 @@ const HINTS: Readonly<Record<SectionKey, string>> = {
   contacts: "Who answers questions and handles incidents.",
 };
 
-type CardFormProps = Readonly<{ versionId: string; card: Card; risk: Risk; revision: number }>;
+type CardFormProps = Readonly<{
+  versionId: string;
+  card: Card;
+  details: Details;
+  risk: Risk;
+  revision: number;
+}>;
 
-export function CardForm({ versionId, card, risk: savedRisk, revision }: CardFormProps) {
+export function CardForm({ versionId, card, details, risk: savedRisk, revision }: CardFormProps) {
   const router = useRouter();
   const { run, isPending, failure, fields } = useAction();
   const [risk, setRisk] = useState<Risk>(savedRisk);
@@ -41,7 +49,8 @@ export function CardForm({ versionId, card, risk: savedRisk, revision }: CardFor
       contacts: text("contacts"),
     };
     run(
-      () => saveCardAction(versionId, { card: edited, risk, expectedRevision: revision }),
+      () =>
+        saveCardAction(versionId, { card: edited, details: readDetails(form), risk, expectedRevision: revision }),
       () => router.push(`/versions/${versionId}`),
     );
   }
@@ -61,6 +70,7 @@ export function CardForm({ versionId, card, risk: savedRisk, revision }: CardFor
           )}
         </Field>
       ))}
+      <DetailsFields details={details} errors={fields} />
       <FormError failure={failure} />
       <Button type="submit" disabled={isPending} className="self-start">
         Save card

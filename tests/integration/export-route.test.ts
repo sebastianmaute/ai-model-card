@@ -33,7 +33,9 @@ test.each([
   ["md", "text/markdown; charset=utf-8"],
   ["json", "application/json; charset=utf-8"],
   ["pdf", "application/pdf"],
-])("download headers are safe: %s", async (format, type) => {
+  ["cyclonedx", "application/vnd.cyclonedx+json; version=1.6", "cdx.json"],
+  ["spdx", "application/ld+json", "spdx3.json"],
+])("download headers are safe: %s", async (format, type, extension = format) => {
   const response = await get(format);
   expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toBe(type);
@@ -41,7 +43,7 @@ test.each([
   const disposition = response.headers.get("content-disposition")!;
   const plain = /^attachment; filename="([^"]*)"; filename\*=UTF-8''(\S+)$/.exec(disposition)!;
   expect(plain[1]).toMatch(/^[a-z0-9.-]+$/);
-  expect(decodeURIComponent(plain[2])).toBe(`größe-a-b-1.0.${format}`);
+  expect(decodeURIComponent(plain[2])).toBe(`größe-a-b-1.0.${extension}`);
   expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(100);
 });
 

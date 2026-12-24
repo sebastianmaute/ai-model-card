@@ -1,4 +1,5 @@
 import { ORIGIN_LABELS, RISK_LABELS, STATUS_LABELS } from "@/lib/labels";
+import { detailRows } from "@/lib/detail-rows";
 import type { ExportData } from "./data";
 
 type Fact = readonly [label: string, value: string];
@@ -15,6 +16,7 @@ export function factsOfExport(data: ExportData): Fact[] {
     ["Owner", data.owner],
     ["Origin", ORIGIN_LABELS[data.origin]],
     ["Provider", data.provider],
+    ...detailRows(data.details).map(([, label, value]) => [label, value] as const),
     ["Exported on", data.exportedOn],
   ];
   return facts.filter((fact): fact is Fact => fact[1] !== null);

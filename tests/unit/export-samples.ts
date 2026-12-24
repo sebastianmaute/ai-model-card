@@ -1,3 +1,4 @@
+import { emptyDetails } from "@/domain/details";
 import type { VersionDetail } from "@/services/registry";
 import { FULL_CARD } from "../full-card";
 
@@ -10,6 +11,7 @@ export function sampleVersion(over: Partial<VersionDetail> = {}): VersionDetail 
     status: "approved",
     revision: 3,
     card: FULL_CARD,
+    details: emptyDetails,
     submitterId: "b0c4c1de-28a7-4c0e-8d2c-7d3b7a0f1a11",
     approverId: "c1d5d2ef-39b8-4d1f-9e3d-8e4c8b1f2b22",
     approverName: "Anton Approver",

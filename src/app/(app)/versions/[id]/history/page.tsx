@@ -5,6 +5,7 @@ import type { CardSnapshot } from "@/db/schema";
 import { SECTIONS } from "@/domain/card";
 import { requireActor } from "@/lib/actor";
 import { formatDateTime } from "@/lib/dates";
+import { detailRows } from "@/lib/detail-rows";
 import { HISTORY_LABELS, RISK_LABELS } from "@/lib/labels";
 import { orNotFound } from "@/lib/pages";
 import { versionHistory, type HistoryRow } from "@/services/queries";
@@ -25,6 +26,12 @@ function Snapshot({ snapshot }: { snapshot: CardSnapshot }) {
           <div key={key}>
             <dt className="font-semibold">{title}</dt>
             <dd className="wrap-anywhere whitespace-pre-wrap">{snapshot[key]}</dd>
+          </div>
+        ))}
+        {detailRows(snapshot).map(([key, label, value]) => (
+          <div key={key}>
+            <dt className="font-semibold">{label}</dt>
+            <dd className="wrap-anywhere whitespace-pre-wrap">{value}</dd>
           </div>
         ))}
       </dl>

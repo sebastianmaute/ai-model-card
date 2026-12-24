@@ -32,7 +32,7 @@ type Outcome = Readonly<{
   entry?: Pick<NewHistoryEntry, "reason" | "conditions" | "snapshot">;
 }>;
 
-const snapshotOf = (version: VersionDetail): CardSnapshot => ({ ...version.card, risk: version.risk });
+const snapshotOf = (version: VersionDetail): CardSnapshot => ({ ...version.card, ...version.details, risk: version.risk });
 
 /**
  * Runs one action. The version stays locked until everything is saved, so of two

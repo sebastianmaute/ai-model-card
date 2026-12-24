@@ -15,6 +15,13 @@
       "when": 1798114952498,
       "tag": "0001_rights_and_append_only_history",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798117318253,
+      "tag": "0002_model_details",
+      "breakpoints": true
     }
   ]
 }

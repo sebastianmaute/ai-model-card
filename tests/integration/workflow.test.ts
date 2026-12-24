@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { users } from "@/db/auth-schema";
 import { historyEntries } from "@/db/schema";
 import { emptyCard } from "@/domain/card";
+import { emptyDetails } from "@/domain/details";
 import { InvalidTransition, NotFound, PermissionDenied, StaleEdit } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
 import { createModel, createVersion, getVersion, saveCard } from "@/services/registry";
@@ -43,7 +44,7 @@ test("submit records submitter and snapshot", async () => {
   expect(await getVersion(db, versionId)).toMatchObject({ status: "in_review", submitterId: owner.id });
   const entry = (await historyOf(versionId)).at(-1);
   expect(entry).toMatchObject({ action: "submit", actorId: owner.id });
-  expect(entry?.snapshot).toEqual({ ...FULL_CARD, risk: "low" });
+  expect(entry?.snapshot).toEqual({ ...FULL_CARD, ...emptyDetails, risk: "low" });
 });
 
 test("approve records the decision", async () => {

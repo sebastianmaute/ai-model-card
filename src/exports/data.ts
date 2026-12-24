@@ -1,4 +1,5 @@
 import type { Card } from "@/domain/card";
+import type { Details } from "@/domain/details";
 import { effectiveStatus, type Origin, type Risk, type Status } from "@/domain/lifecycle";
 import type { VersionDetail } from "@/services/registry";
 
@@ -19,10 +20,12 @@ export type ExportData = Readonly<{
   expiresOn: string | null;
   createdAt: string;
   exportedOn: string;
+  exportedAt: string;
   card: Card;
+  details: Details;
 }>;
 
-export function exportData(version: VersionDetail, today: string): ExportData {
+export function exportData(version: VersionDetail, today: string, now = new Date()): ExportData {
   return {
     id: version.id,
     modelId: version.model.id,
@@ -39,6 +42,8 @@ export function exportData(version: VersionDetail, today: string): ExportData {
     expiresOn: version.expiresOn,
     createdAt: version.createdAt.toISOString(),
     exportedOn: today,
+    exportedAt: now.toISOString(),
     card: version.card,
+    details: version.details,
   };
 }
