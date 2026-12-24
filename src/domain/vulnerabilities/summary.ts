@@ -14,6 +14,8 @@ export type FindingTally = Readonly<{
   affected: number;
   /** Got worse since their answer became valid. They are also counted by their status. */
   changed: number;
+  /** Answered as not affected or fixed. The source still reports them, so it cannot be named for a clean result. */
+  settled: number;
 }>;
 
 export type SummaryInput = Readonly<{
@@ -34,7 +36,7 @@ export type VulnerabilitySummary = FindingTally &
     components: number;
     notChecked: number;
     checkedAt: Date | null;
-    /** Only then may anything say that there are no known vulnerabilities. */
+    /** Only then may anything say that there are no known or no open vulnerabilities. */
     isClean: boolean;
   }>;
 
@@ -49,6 +51,7 @@ export function tallyOf(groups: readonly Group[]): FindingTally {
     waiting: total(({ status }) => status === "waiting"),
     affected: total(({ status }) => status === "affected"),
     changed: total(({ hasChanged }) => hasChanged),
+    settled: total(({ status }) => status === "not_affected" || status === "fixed"),
   };
 }
 
@@ -64,13 +67,14 @@ function coverageOf({ status, isSwitchedOn, components, checkedAt, now }: Summar
 /** The only place that decides whether a version has no known vulnerabilities. */
 export function summaryOf(input: SummaryInput): VulnerabilitySummary {
   const coverage = coverageOf(input);
-  const { unanswered, minor, waiting, affected, changed } = input.findings;
+  const { unanswered, minor, waiting, affected, changed, settled } = input.findings;
   return {
     unanswered,
     minor,
     waiting,
     affected,
     changed,
+    settled,
     coverage,
     components: input.components.count,
     notChecked: input.components.skipped + input.components.unchecked,
