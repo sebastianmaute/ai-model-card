@@ -169,7 +169,9 @@ async function checkProof(proof: Proof, entries: Entries, signers: readonly stri
  */
 function checkCertifiedTime(entries: Entries, results: readonly ProofResult[], signers: readonly string[]): Finding[] {
   if (signers.length === 0) return [];
-  const { seq } = entries.findLast(({ content }) => content.action === "approve") ?? entries[0];
+  const entry = entries.findLast(({ content }) => content.action === "approve") ?? entries.at(0);
+  if (!entry) return [failed("The package contains no history that a timestamp could cover.")];
+  const { seq } = entry;
   if (results.some(({ covers, isFromExpectedSigner }) => isFromExpectedSigner && covers >= seq)) return [];
   return [
     failed(

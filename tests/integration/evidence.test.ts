@@ -306,6 +306,12 @@ test("the tool can insist on a certificate for timestamps", async () => {
     "no timestamp from an expected certificate",
   );
   expect(failed(await checkEvidence(without, { fingerprint }))).toEqual([]);
+
+  const empty = resign(envelope, ({ predicate }) => Object.assign(predicate, { proofs: [], entries: [], chain: [] }), key);
+  const reasons = failed(await checkEvidence(empty, { fingerprint }));
+  expect(reasons).not.toEqual([]);
+  const strict = failed(await checkEvidence(empty, { fingerprint, timestampSigners: [signer] }));
+  expect(strict).toEqual([...reasons, "The package contains no history that a timestamp could cover."]);
 });
 
 test("a finished blockchain proof is used, even if an earlier one never finishes", async () => {
