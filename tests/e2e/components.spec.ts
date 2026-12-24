@@ -84,3 +84,21 @@ test("others, and versions that are not drafts, only show the list", async ({ op
   await expect(owner.getByText("No components listed, so vulnerabilities are not checked")).toBeVisible();
   await expect(owner.getByRole("button", { name: /Preview|Add|Remove/ })).toHaveCount(0);
 });
+
+test("the preview always belongs to the chosen file", async ({ openAs }) => {
+  const page = await openAs("model_owner");
+  await page.goto(`/versions/${await seedVersion()}/components`);
+  const file = page.getByLabel("CycloneDX or SPDX file");
+  await file.setInputFiles(SAMPLE);
+  let answer = () => {};
+  const waiting = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/components", async (route) => {
+    if (route.request().method() === "POST") await waiting;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Preview" }).click();
+  await expect(file).toBeDisabled();
+  answer();
+  await expect(page.getByRole("region", { name: "Preview" })).toBeVisible();
+  await expect(file).toBeEnabled();
+});

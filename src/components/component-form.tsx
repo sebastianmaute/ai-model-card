@@ -109,7 +109,7 @@ export function ComponentUpload({ versionId, revision, isChecked }: FormProps & 
         error={fields.file}
       >
         {(control) => (
-          <Input {...control} name="file" type="file" accept=".json,application/json" onChange={forgetPreview} className="bg-card" />
+          <Input {...control} name="file" type="file" accept=".json,application/json" disabled={isPending} onChange={forgetPreview} className="bg-card" />
         )}
       </Field>
       <FormError failure={failure} />

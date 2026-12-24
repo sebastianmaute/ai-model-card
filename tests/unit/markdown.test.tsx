@@ -56,6 +56,8 @@ test.each([
   ["short rows below a wide table header", `${"|a".repeat(300)}\n${"|-".repeat(300)}\n${"a\n".repeat(10_000)}`],
   ["web addresses", "www.a.b ".repeat(12_000)],
   ["HTML", "<a ".repeat(33_000)],
+  ["underlined headings", "a\n=\n".repeat(25_000)],
+  ["underlined headings in quotes", "> a\n> -\n".repeat(12_000)],
 ])("hard to format text is still shown, and quickly: %s", (_name, text) => {
   // Computing time of this thread, because the clock also counts waiting for other programs.
   const start = process.threadCpuUsage();
@@ -74,5 +76,6 @@ test("text that is not formatted is complete and says so", () => {
 test("long but ordinary text is formatted", () => {
   const paragraphs = "This is **bold** and [a](https://x.test) text with `code`.\n\n".repeat(1_500);
   const table = `| a | b |\n|---|---|\n${"| **1** | [x](https://x.test) |\n".repeat(500)}`;
-  for (const text of [paragraphs, table, nested(10)]) expect(render(text)).not.toContain("too complex to format");
+  const headings = "Title\n=====\nText\n\n".repeat(500);
+  for (const text of [paragraphs, table, headings, nested(10)]) expect(render(text)).not.toContain("too complex to format");
 });
