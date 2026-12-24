@@ -9,6 +9,7 @@ import type { Signature } from "./format";
 import { fingerprintOf } from "./signing";
 
 const PEM_CERTIFICATE = /-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g;
+const BEGIN = "-----BEGIN CERTIFICATE-----";
 const BASIC_CONSTRAINTS = "2.5.29.19";
 const KEY_USAGE = "2.5.29.15";
 /** "digitalSignature" and "nonRepudiation" */
@@ -26,6 +27,8 @@ export class CertificateError extends Error {
   override name = "CertificateError";
 }
 
+const count = (text: string, part: string): number => text.split(part).length - 1;
+
 const parse = (pem: string): pkijs.Certificate => pkijs.Certificate.fromBER(new Uint8Array(new X509Certificate(pem).raw));
 
 export const belongsTo = (pem: string, key: KeyObject): boolean =>
@@ -38,7 +41,14 @@ export function splitCertificates(text: string): string[] {
   return [...certificates];
 }
 
-function certificatesFor(text: string, key: KeyObject, messages: Readonly<{ file: string; otherKey: string }>): string[] {
+/** What to say about a file, because people know it under different names. */
+type Messages = Readonly<{ file: string; otherKey: string; mayNotSign: string; wrongOrder: string }>;
+
+function certificatesFor(text: string, key: KeyObject, messages: Messages): string[] {
+  // A certificate that was cut off would otherwise be left out without a word.
+  if (count(text, BEGIN) !== (text.match(PEM_CERTIFICATE) ?? []).length) {
+    throw new CertificateError(`${messages.file} contains a damaged certificate.`);
+  }
   let certificates: string[] = [];
   try {
     certificates = splitCertificates(text);
@@ -50,6 +60,27 @@ function certificatesFor(text: string, key: KeyObject, messages: Readonly<{ file
   return certificates;
 }
 
+/** Without this, the app would hand out packages that nobody can check with the CA. */
+function refuseUnusable(certificates: readonly string[], messages: Messages): void {
+  if (!maySign(parse(certificates[0]))) throw new CertificateError(messages.mayNotSign);
+  if (!certificates.slice(1).every((authority, index) => hasIssued(authority, certificates[index]))) {
+    throw new CertificateError(messages.wrongOrder);
+  }
+}
+
+const ON_SERVER: Messages = {
+  file: SETTING,
+  otherKey: `${SETTING} must begin with the certificate for the key in EVIDENCE_KEY_FILE.`,
+  mayNotSign: `${SETTING} begins with a certificate that may not be used to sign documents.`,
+  wrongOrder: `${SETTING} must contain the certificate first, and then those between it and the CA, in this order.`,
+};
+const UPLOADED: Messages = {
+  file: "This file",
+  otherKey: "The first certificate must be the one for this app's signing key.",
+  mayNotSign: "The certificate may not be used to sign documents.",
+  wrongOrder: "The certificates do not belong together. Add those between yours and the CA, in this order.",
+};
+
 /** The certificate for the signing key, and then those that connect it to the CA. */
 export function readCertificates(file: string, key: KeyObject): string[] {
   let text: string;
@@ -58,10 +89,10 @@ export function readCertificates(file: string, key: KeyObject): string[] {
   } catch {
     throw new CertificateError(`${SETTING} cannot be read.`);
   }
-  return certificatesFor(text, key, {
-    file: SETTING,
-    otherKey: `${SETTING} must begin with the certificate for the key in EVIDENCE_KEY_FILE.`,
-  });
+  // Whether it is valid now is checked for each package, because it can end while the app runs.
+  const certificates = certificatesFor(text, key, ON_SERVER);
+  refuseUnusable(certificates, ON_SERVER);
+  return certificates;
 }
 
 function hasIssued(authority: string, pem: string): boolean {
@@ -70,30 +101,17 @@ function hasIssued(authority: string, pem: string): boolean {
   return issuer.ca && certificate.checkIssued(issuer) && certificate.verify(issuer.publicKey);
 }
 
-const count = (text: string, part: string): number => text.split(part).length - 1;
-
 /** The certificates in a file that someone uploads, if packages can be signed with them now. */
 export function checkCertificates(text: string, key: KeyObject, now: Date): string[] {
   if (/PRIVATE KEY/.test(text)) {
     throw new CertificateError("This file contains a private key. Treat that key as exposed. Nothing was saved.");
   }
-  const begins = count(text, "-----BEGIN CERTIFICATE-----");
-  if (Buffer.byteLength(text) > MAX_FILE_BYTES || begins > MAX_CERTIFICATES) {
+  if (Buffer.byteLength(text) > MAX_FILE_BYTES || count(text, BEGIN) > MAX_CERTIFICATES) {
     throw new CertificateError("This file is too large.");
   }
-  // A certificate that was cut off would otherwise be left out without a word.
-  if (begins !== (text.match(PEM_CERTIFICATE) ?? []).length) {
-    throw new CertificateError("This file contains a damaged certificate.");
-  }
-  const certificates = certificatesFor(text, key, {
-    file: "This file",
-    otherKey: "The first certificate must be the one for this app's signing key.",
-  });
+  const certificates = certificatesFor(text, key, UPLOADED);
   if (!certificates.every((pem) => isValidAt(pem, now))) throw new CertificateError("The certificate is not valid now.");
-  if (!maySign(parse(certificates[0]))) throw new CertificateError("The certificate may not be used to sign documents.");
-  if (!certificates.slice(1).every((authority, index) => hasIssued(authority, certificates[index]))) {
-    throw new CertificateError("The certificates do not belong together. Add those between yours and the CA, in this order.");
-  }
+  refuseUnusable(certificates, UPLOADED);
   return certificates;
 }
 

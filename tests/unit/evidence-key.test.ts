@@ -62,5 +62,16 @@ test("the certificate file must begin with the certificate for the signing key",
     writeFileSync(file, content);
     expect(() => readCertificates(file, key)).toThrow(/^The file named in EVIDENCE_CERTIFICATE_FILE/);
   }
+  // The same rules as for an uploaded file, or auditors would refuse the packages.
+  const other = await root.createAuthority("Other CA");
+  for (const [content, reason] of [
+    [`${certificate}${issuing.pem.slice(0, 200)}`, "damaged"],
+    [`${certificate}${other.pem}`, "in this order"],
+    [await issuing.certify("Model Card Registry", key, { usage: 0x04 }), "may not be used to sign"],
+  ]) {
+    writeFileSync(file, content);
+    expect(() => readCertificates(file, key)).toThrow(/^The file named in EVIDENCE_CERTIFICATE_FILE/);
+    expect(() => readCertificates(file, key)).toThrow(reason);
+  }
   expect(() => readCertificates(join(newFolder(), "none.pem"), key)).toThrow("EVIDENCE_CERTIFICATE_FILE cannot be read");
 });
