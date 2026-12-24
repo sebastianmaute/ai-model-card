@@ -3,13 +3,11 @@ import { desc, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { historyEntries } from "@/db/schema";
 import { GENESIS_HASH, contentHash, linkHash, type EntryContent } from "@/domain/chain";
+import { HISTORY_LOCK } from "./locks";
 
 type StoredEntry = typeof historyEntries.$inferSelect;
 type Generated = "id" | "at" | "seq" | "prevHash" | "hash";
 export type NewHistoryEntry = Readonly<Omit<typeof historyEntries.$inferInsert, Generated>>;
-
-/** Identifies the lock that lets only one transaction at a time add to the history. */
-const HISTORY_LOCK = 4_207_001;
 
 export function contentOf(entry: Omit<StoredEntry, "seq" | "prevHash" | "hash">): EntryContent {
   return {

@@ -70,7 +70,26 @@ export type AddedSnapshot = Readonly<{ added: readonly AddedFinding[] }>;
 /** What an account looked like after a change. Never contains a password. */
 export type AccountSnapshot = Readonly<{ role: Role; isActive: boolean }>;
 
-export type EntrySnapshot = CardSnapshot | CheckSnapshot | AnswerSnapshot | AddedSnapshot | AccountSnapshot;
+/** The certificate that a timestamp service signs with. `expires` is ISO text. */
+export type TrustedSigner = Readonly<{ fingerprint: string; signer: string; issuer: string; expires: string }>;
+/** All settings after a change, not only what changed. Contains nothing secret. */
+export type SettingsSnapshot = Readonly<{
+  settings: Readonly<{
+    timestampUrl: string | null;
+    /** `null` if nobody ever chose any, so that every signer is accepted. Empty if none is trusted. */
+    trustedSigners: readonly TrustedSigner[] | null;
+    /** PEM texts: the certificate for the signing key, and then those that connect it to the CA. */
+    certificates: readonly string[];
+  }>;
+}>;
+
+export type EntrySnapshot =
+  | CardSnapshot
+  | CheckSnapshot
+  | AnswerSnapshot
+  | AddedSnapshot
+  | AccountSnapshot
+  | SettingsSnapshot;
 
 export type HistoryAction =
   | Action
@@ -85,7 +104,8 @@ export type HistoryAction =
   | "create_user"
   | "update_user"
   | "reset_password"
-  | "change_password";
+  | "change_password"
+  | "change_settings";
 
 export const ANCHOR_METHODS = ["rfc3161", "opentimestamps"] as const;
 export type AnchorMethod = (typeof ANCHOR_METHODS)[number];
@@ -290,7 +310,11 @@ export const historyEntries = pgTable(
     uniqueIndex("history_entries_prev_hash").on(t.prevHash),
     index("history_entries_version").on(t.versionId),
     index("history_entries_subject_user").on(t.subjectUserId),
-    check("history_entries_has_subject", sql`${t.modelId} IS NOT NULL OR ${t.subjectUserId} IS NOT NULL`),
+    index("history_entries_settings").on(t.seq).where(sql`${t.action} = 'change_settings'`),
+    check(
+      "history_entries_has_subject",
+      sql`${t.modelId} IS NOT NULL OR ${t.subjectUserId} IS NOT NULL OR ${t.action} = 'change_settings'`,
+    ),
   ],
 );
 

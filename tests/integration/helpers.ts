@@ -4,6 +4,7 @@ import { createDb, getDb } from "@/db/client";
 import type { Actor, Role } from "@/domain/lifecycle";
 import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
 import { createModel, getVersion, saveCard } from "@/services/registry";
+import { createUser } from "@/services/users";
 import { approve, submit } from "@/services/workflow";
 import { FULL_CARD } from "../full-card";
 import { requireSetting } from "./databases";
@@ -29,6 +30,13 @@ export async function makeUser(role: Role, name = `Test ${role}`): Promise<Actor
     updatedAt: now,
   });
   return { id, role };
+}
+
+/** An admin whose account is in the history, as in a real installation. */
+export async function makeAdmin(name = "Test admin"): Promise<Actor> {
+  const email = `${randomUUID()}@example.test`;
+  const id = await createUser(db, null, { email, name, password: "long enough password", role: "admin" });
+  return { id, role: "admin" };
 }
 
 /** The PostgreSQL error code a query fails with. Codes do not depend on the server's language. */

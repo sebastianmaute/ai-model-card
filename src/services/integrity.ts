@@ -1,6 +1,6 @@
 import { asc, gt } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/db/client";
-import { historyEntries } from "@/db/schema";
+import { historyEntries, type AccountSnapshot } from "@/db/schema";
 import { GENESIS_HASH, contentHash, findBreaks, type ChainPosition } from "@/domain/chain";
 import { PermissionDenied } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
@@ -46,6 +46,21 @@ function compareSaved({ seq, hash }: ChainPosition, current: string | undefined)
   return current === hash ? [] : [`Entry ${seq} is not the one from the saved output.`];
 }
 
+type Entry = typeof historyEntries.$inferSelect;
+
+/** Everyone who is an active admin after this entry. */
+function adminsAfter(admins: ReadonlySet<string>, { action, subjectUserId, snapshot }: Entry): ReadonlySet<string> {
+  if (subjectUserId === null || (action !== "create_user" && action !== "update_user")) return admins;
+  const { role, isActive } = snapshot as AccountSnapshot;
+  const others = [...admins].filter((id) => id !== subjectUserId);
+  return new Set(role === "admin" && isActive ? [...others, subjectUserId] : others);
+}
+
+function settingsProblems(admins: ReadonlySet<string>, { action, actorId, seq }: Entry): string[] {
+  if (action !== "change_settings" || (actorId !== null && admins.has(actorId))) return [];
+  return [`Entry ${seq} changed the settings, but not by someone who was an admin at that time.`];
+}
+
 async function checkVersions(
   db: DbOrTx,
   states: ReadonlyMap<string, VersionState>,
@@ -82,6 +97,7 @@ export async function verifyHistory(
       const anchors = await readAnchors(tx);
       const wanted = new Set([...anchors.map((anchor) => anchor.seq), ...(saved ? [saved.seq] : [])]);
       const found = new Map<number, AnchoredEntry>();
+      let admins: ReadonlySet<string> = new Set();
       let newestTime = new Date(0);
       let position = { seq: 0, hash: GENESIS_HASH };
       let entries = 0;
@@ -95,6 +111,8 @@ export async function verifyHistory(
         const links = batch.map((entry) => ({ ...entry, contentHash: contentHash(contentOf(entry)) }));
         problems.push(...findBreaks(links, position));
         for (const entry of batch) {
+          problems.push(...settingsProblems(admins, entry));
+          admins = adminsAfter(admins, entry);
           if (entry.at > newestTime) newestTime = entry.at;
           if (wanted.has(entry.seq)) found.set(entry.seq, { hash: entry.hash, newestTime });
           if (entry.versionId) {

@@ -75,4 +75,5 @@ export const HISTORY_LABELS: Readonly<Record<HistoryAction, string>> = {
   update_user: "Account changed",
   reset_password: "Password set by an admin",
   change_password: "Password changed by the user",
+  change_settings: "Settings changed",
 };
