@@ -1,5 +1,5 @@
 import { ORIGINS, RISKS, STATUSES } from "@/domain/lifecycle";
-import { defaultFilter, type RegistryFilter } from "@/domain/registry-filter";
+import { FINDINGS_FILTERS, defaultFilter, type RegistryFilter } from "@/domain/registry-filter";
 
 const MAX_TEXT_LENGTH = 200;
 const MAX_PAGE = 100_000;
@@ -24,6 +24,7 @@ export function parseRegistryParams(params: Params): RegistryFilter {
     status: oneOf(first(params.status), [...STATUSES, "all"]) ?? defaultFilter.status,
     risk: oneOf(first(params.risk), RISKS),
     origin: oneOf(first(params.origin), ORIGINS),
+    findings: oneOf(first(params.findings), FINDINGS_FILTERS),
     page: parsePage(first(params.page)),
   };
 }

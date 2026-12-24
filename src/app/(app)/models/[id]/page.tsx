@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { StatusBadge } from "@/components/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { VulnerabilityNotice } from "@/components/vulnerability-notice";
 import { getDb } from "@/db/client";
 import { canManage } from "@/domain/lifecycle";
 import { requireActor } from "@/lib/actor";
 import { formatDate, todayUtc } from "@/lib/dates";
 import { ORIGIN_LABELS, RISK_LABELS } from "@/lib/labels";
 import { orNotFound } from "@/lib/pages";
+import { summaryOptions } from "@/lib/summary-options";
 import { getModel, type RegistryRow } from "@/services/queries";
 import { NewVersionDialog } from "./new-version-dialog";
 
@@ -21,6 +23,7 @@ function VersionTable({ versions }: { versions: readonly RegistryRow[] }) {
           <TableHead>Version</TableHead>
           <TableHead>Status</TableHead>
           <TableHead>Conditions</TableHead>
+          <TableHead>Vulnerabilities</TableHead>
           <TableHead>Risk</TableHead>
           <TableHead>Review due</TableHead>
         </TableRow>
@@ -37,6 +40,9 @@ function VersionTable({ versions }: { versions: readonly RegistryRow[] }) {
               <StatusBadge status={version.status} />
             </TableCell>
             <TableCell className="whitespace-pre-wrap">{version.conditions}</TableCell>
+            <TableCell className="min-w-48 whitespace-normal">
+              <VulnerabilityNotice summary={version.vulnerabilities} />
+            </TableCell>
             <TableCell>{RISK_LABELS[version.risk]}</TableCell>
             <TableCell>{version.expiresOn && formatDate(version.expiresOn)}</TableCell>
           </TableRow>
@@ -49,7 +55,7 @@ function VersionTable({ versions }: { versions: readonly RegistryRow[] }) {
 export default async function ModelPage({ params }: PageProps<"/models/[id]">) {
   const actor = await requireActor();
   const { id } = await params;
-  const model = await orNotFound(getModel(getDb(), id, todayUtc()));
+  const model = await orNotFound(getModel(getDb(), id, todayUtc(), summaryOptions()));
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">

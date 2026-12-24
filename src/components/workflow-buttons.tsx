@@ -14,6 +14,8 @@ type WorkflowButtonsProps = Readonly<{
   revision: number;
   /** Identifies the open findings this page shows. An approval is refused if there are other ones now. */
   seenFindings: string;
+  /** The names of the open findings. */
+  openFindings: readonly string[];
   /** The actions this person may take now. The server checks them again. */
   actions: readonly Action[];
 }>;
@@ -26,7 +28,25 @@ function ReasonField({ error, hint }: { error?: string; hint: string }) {
   );
 }
 
-export function WorkflowButtons({ versionId, revision, seenFindings, actions }: WorkflowButtonsProps) {
+function OpenFindings({ names }: { names: readonly string[] }) {
+  if (names.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="font-semibold text-destructive">
+        {names.length === 1 ? "1 serious finding has" : `${names.length} serious findings have`} no valid answer. You can
+        still approve, and the approval records {names.length === 1 ? "it" : "them"}.
+      </p>
+      {/* Reachable by keyboard, because the list can be longer than its box. */}
+      <ul tabIndex={0} aria-label="Open findings" className="max-h-40 overflow-y-auto text-sm wrap-anywhere">
+        {names.map((name, index) => (
+          <li key={index}>{name}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function WorkflowButtons({ versionId, revision, seenFindings, openFindings, actions }: WorkflowButtonsProps) {
   const { run, isPending, failure } = useAction();
   const send = (input: TransitionInput) => transitionAction(versionId, input);
   const isAllowed = (action: Action) => actions.includes(action);
@@ -69,6 +89,7 @@ export function WorkflowButtons({ versionId, revision, seenFindings, actions }: 
           >
             {(fields) => (
               <>
+                <OpenFindings names={openFindings} />
                 <Field
                   label="Valid until"
                   hint="The last day of the approval. A new review is due by then."

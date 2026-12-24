@@ -15,6 +15,7 @@ import { approve, reject, retire } from "@/services/workflow";
 import { findingsOf, makeListed, python, rated, startOsv, statusesOf } from "./finding-helpers";
 import { db, makeDraft, makeUser, ownerPool, submitDraft } from "./helpers";
 
+const OPTIONS = { isSwitchedOn: true, now: new Date() };
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
 /** A draft with one finding for each ID. */
@@ -118,11 +119,11 @@ describe("who", () => {
     }
     expect((await factsOf(db, versionId)).editorIds).toEqual(new Set([owner.id, former.id]));
     await submitDraft(owner, versionId);
-    expect(await reviewQueue(db, nowApprover)).toMatchObject([{ versionId, canDecide: false }]);
+    expect(await reviewQueue(db, nowApprover, OPTIONS)).toMatchObject([{ versionId, canDecide: false }]);
     await expect(approveIt(nowApprover, versionId, await markOf(versionId))).rejects.toThrow(PermissionDenied);
 
     const independent = await makeUser("approver");
-    expect(await reviewQueue(db, independent)).toMatchObject([{ versionId, canDecide: true }]);
+    expect(await reviewQueue(db, independent, OPTIONS)).toMatchObject([{ versionId, canDecide: true }]);
     await decide(independent, versionId, "confirm");
     // Confirming is not work, so the same person can approve.
     await approveIt(independent, versionId, await markOf(versionId));

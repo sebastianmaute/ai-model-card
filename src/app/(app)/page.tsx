@@ -9,12 +9,13 @@ import { canManage } from "@/domain/lifecycle";
 import { requireActor } from "@/lib/actor";
 import { todayUtc } from "@/lib/dates";
 import { parseRegistryParams, registryHref } from "@/lib/registry-params";
+import { summaryOptions } from "@/lib/summary-options";
 import { PAGE_SIZE, search } from "@/services/queries";
 
 export default async function RegistryPage({ searchParams }: PageProps<"/">) {
   const actor = await requireActor();
   const filter = parseRegistryParams(await searchParams);
-  const { rows, total } = await search(getDb(), filter, todayUtc());
+  const { rows, total } = await search(getDb(), filter, todayUtc(), summaryOptions());
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">

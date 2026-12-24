@@ -4,15 +4,15 @@ import { defaultFilter } from "@/domain/registry-filter";
 
 test("invalid parameters fall back to defaults", () => {
   expect(parseRegistryParams({ status: "nonsense", page: "-1" })).toEqual(defaultFilter);
-  expect(parseRegistryParams({ risk: "x", origin: "toString", page: "1.5" })).toEqual(defaultFilter);
+  expect(parseRegistryParams({ risk: "x", findings: "all", origin: "toString", page: "1.5" })).toEqual(defaultFilter);
   expect(parseRegistryParams({ page: "999999999999999999999" })).toEqual(defaultFilter);
   expect(parseRegistryParams({})).toEqual(defaultFilter);
 });
 
 test("valid parameters are read", () =>
   expect(
-    parseRegistryParams({ text: " mail ", status: "expired", risk: "high", origin: "third_party", page: "3" }),
-  ).toEqual({ text: "mail", status: "expired", risk: "high", origin: "third_party", page: 3 }));
+    parseRegistryParams({ text: " mail ", status: "expired", risk: "high", origin: "third_party", findings: "affected", page: "3" }),
+  ).toEqual({ text: "mail", status: "expired", risk: "high", origin: "third_party", findings: "affected", page: 3 }));
 
 test("of repeated parameters, the first counts", () =>
   expect(parseRegistryParams({ status: ["all", "draft"] }).status).toBe("all"));

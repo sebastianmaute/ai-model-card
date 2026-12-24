@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "vitest";
+import type { Pool } from "pg";
+import { describe, expect, test, vi } from "vitest";
 import { modelVersions, models } from "@/db/schema";
 import { NotFound, PermissionDenied } from "@/domain/errors";
 import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
@@ -8,9 +9,11 @@ import { record } from "@/services/history";
 import { defaultFilter, type RegistryFilter } from "@/domain/registry-filter";
 import { accountHistory, eligibleOwners, getModel, reviewQueue, search, versionHistory } from "@/services/queries";
 import { createVersion, getVersion, saveCard } from "@/services/registry";
+import { answerFindings } from "@/services/findings";
 import { createUser, updateUser } from "@/services/users";
 import { approve, reopen, reject, submit, withdraw } from "@/services/workflow";
-import { FULL_CARD, db, makeDraft, makeUser, ownerDb } from "./helpers";
+import { findingsOf, makeListed, python, rated, setComponents, startOsv } from "./finding-helpers";
+import { FULL_CARD, db, makeDraft, makeUser, ownerDb, ownerPool, submitDraft } from "./helpers";
 
 const TODAY = "2027-06-01";
 
@@ -47,7 +50,9 @@ async function seed(owner: Actor, over: Seed): Promise<string> {
   return version.id;
 }
 
-const find = async (over: Partial<RegistryFilter>) => search(db, { ...defaultFilter, ...over }, TODAY);
+/** Checks are switched on, so that every row says something about vulnerabilities. */
+const OPTIONS = { isSwitchedOn: true, now: new Date() };
+const find = async (over: Partial<RegistryFilter>) => search(db, { ...defaultFilter, ...over }, TODAY, OPTIONS);
 const names = async (over: Partial<RegistryFilter>) => (await find(over)).rows.map((row) => row.name).sort();
 
 const ALL: Status[] = ["draft", "in_review", "approved", "rejected", "retired", "expired"];
@@ -129,13 +134,13 @@ test("queue is oldest first and marks own work", async () => {
   await submit(db, owner, a, { expectedRevision: 2 });
   await makeDraft(owner);
 
-  const queue = await reviewQueue(db, approver);
+  const queue = await reviewQueue(db, approver, OPTIONS);
   expect(queue.map((row) => [row.versionId, row.canDecide])).toEqual([[b, true], [c, true], [a, true]]);
   expect(queue[0]).toMatchObject({ status: "in_review", label: "1.0" });
   // The admin edited one version, and now has the approver role.
-  const former = await reviewQueue(db, { id: admin.id, role: "approver" });
+  const former = await reviewQueue(db, { id: admin.id, role: "approver" }, OPTIONS);
   expect(former.map((row) => row.canDecide)).toEqual([true, false, true]);
-  const asAdmin = await reviewQueue(db, admin);
+  const asAdmin = await reviewQueue(db, admin, OPTIONS);
   expect(asAdmin.map((row) => row.canDecide)).toEqual([false, false, false]);
 });
 
@@ -146,7 +151,7 @@ test("someone who submitted an earlier attempt cannot decide later", async () =>
   await withdraw(db, owner, versionId);
   await submit(db, owner, versionId, { expectedRevision: 2 });
   const former = { id: admin.id, role: "approver" } as const;
-  expect(await reviewQueue(db, former)).toMatchObject([{ versionId, canDecide: false }]);
+  expect(await reviewQueue(db, former, OPTIONS)).toMatchObject([{ versionId, canDecide: false }]);
   const input = { expiresOn: "2027-05-31", conditions: null, today: "2027-01-01", expectedRevision: 2, seenFindings: findingsMark([]) };
   await expect(approve(db, former, versionId, input)).rejects.toThrow(PermissionDenied);
 });
@@ -164,7 +169,7 @@ test("model lists its versions", async () => {
     seenFindings: findingsMark([]),
   });
   const second = await createVersion(db, owner, model.id, "2.0");
-  expect(await getModel(db, model.id, TODAY)).toMatchObject({
+  expect(await getModel(db, model.id, TODAY, OPTIONS)).toMatchObject({
     id: model.id,
     name: model.name,
     ownerId: owner.id,
@@ -174,8 +179,8 @@ test("model lists its versions", async () => {
       { versionId: first, status: "expired", conditions: "internal data only" },
     ],
   });
-  await expect(getModel(db, "abc", TODAY)).rejects.toThrow(NotFound);
-  await expect(getModel(db, randomUUID(), TODAY)).rejects.toThrow(NotFound);
+  await expect(getModel(db, "abc", TODAY, OPTIONS)).rejects.toThrow(NotFound);
+  await expect(getModel(db, randomUUID(), TODAY, OPTIONS)).rejects.toThrow(NotFound);
 });
 
 test("version history names people and reasons, newest first", async () => {
@@ -219,7 +224,7 @@ test("account history shows who was changed and how", async () => {
 
 test("restricted queries check roles", async () => {
   for (const role of ["viewer", "model_owner"] as const)
-    await expect(reviewQueue(db, await makeUser(role))).rejects.toThrow(PermissionDenied);
+    await expect(reviewQueue(db, await makeUser(role), OPTIONS)).rejects.toThrow(PermissionDenied);
   for (const role of ["viewer", "model_owner", "approver"] as const)
     await expect(accountHistory(db, await makeUser(role))).rejects.toThrow(PermissionDenied);
 });
@@ -235,4 +240,92 @@ test("only active model owners and admins can own a model", async () => {
     { id: admin.id, name: "Ada" },
     { id: owner.id, name: "Olga" },
   ]);
+});
+
+describe("vulnerabilities", () => {
+  /** One version for each state: open, waiting, affected, only a minor one, and none. */
+  async function seedStates() {
+    const osv = await startOsv({ torch: ["CVE-1"], numpy: ["CVE-2"] }, { advisories: rated("LOW", "CVE-2") });
+    const versions = {
+      open: await makeListed(python("torch")),
+      waiting: await makeListed(python("torch")),
+      affected: await makeListed(python("torch")),
+      minor: await makeListed(python("numpy")),
+      clean: await makeListed(python("scipy")),
+    };
+    await osv.check();
+    for (const [name, answer] of [["waiting", "not_affected"], ["affected", "affected"]] as const) {
+      const { owner, versionId } = versions[name];
+      const findingIds = (await findingsOf(versionId)).map(({ id }) => id);
+      await answerFindings(db, owner, versionId, { findingIds, answer, reason: "Because" });
+    }
+    return versions;
+  }
+
+  test("both filters find the right versions, alone and with a status", async () => {
+    const versions = await seedStates();
+    const found = async (over: Partial<RegistryFilter>) => {
+      const { rows, total } = await find({ status: "all", ...over });
+      expect(total).toBe(rows.length);
+      return rows.map(({ versionId }) => versionId).toSorted();
+    };
+    const [open, waiting] = [versions.open.versionId, versions.waiting.versionId];
+    expect(await found({ findings: "unanswered" })).toEqual([open, waiting].toSorted());
+    expect(await found({ findings: "affected" })).toEqual([versions.affected.versionId]);
+    await submitDraft(versions.open.owner, open);
+    expect(await found({ findings: "unanswered", status: "in_review" })).toEqual([open]);
+    expect(await found({ findings: "affected", status: "in_review" })).toEqual([]);
+    // Findings of a removed component no longer count.
+    await setComponents(versions.waiting.owner, waiting, python("scipy"));
+    expect(await found({ findings: "unanswered" })).toEqual([open]);
+  });
+
+  test("totals are right over several pages", async () => {
+    const { versionId, owner } = await makeListed(python("torch"));
+    await (await startOsv({ torch: ["CVE-1"] })).check();
+    const { model } = await getVersion(db, versionId);
+    await ownerPool.query(
+      `INSERT INTO model_versions (model_id, label, risk, status, created_at) SELECT $1, 'v' || n, 'low', 'draft', now() FROM generate_series(1, 60) n`,
+      [model.id],
+    );
+    await ownerPool.query(
+      `INSERT INTO findings (version_id, kind, title, severity, reporter_id, first_seen_at, status)
+       SELECT id, 'manual', 'Problem', 'high', $1, now(), 'open' FROM model_versions WHERE label LIKE 'v%'`,
+      [owner.id],
+    );
+    const second = await find({ status: "all", findings: "unanswered", page: 2 });
+    expect([second.total, second.rows.length]).toEqual([61, 11]);
+  });
+
+  test("every list says the same about a version", async () => {
+    const { open } = await seedStates();
+    await submitDraft(open.owner, open.versionId);
+    const expected = { unanswered: 1, coverage: "complete", isClean: false };
+    const { model } = await getVersion(db, open.versionId);
+    const { rows } = await find({ status: "in_review" });
+    expect(rows).toMatchObject([{ vulnerabilities: expected }]);
+    expect(await reviewQueue(db, await makeUser("approver"), OPTIONS)).toMatchObject([{ vulnerabilities: expected }]);
+    expect((await getModel(db, model.id, TODAY, OPTIONS)).versions).toMatchObject([{ vulnerabilities: expected }]);
+  });
+
+  test("a full page needs as many queries as a single row", async () => {
+    const queriesFor = async () => {
+      const spy = vi.spyOn((db as unknown as { $client: Pool }).$client, "query");
+      const { rows } = await find({ status: "all" });
+      const queries = spy.mock.calls.length;
+      spy.mockRestore();
+      return { queries, rows: rows.length };
+    };
+    const { versionId } = await makeListed(python("torch"));
+    const one = await queriesFor();
+    const { model } = await getVersion(db, versionId);
+    await ownerPool.query(
+      `INSERT INTO model_versions (model_id, label, risk, status, created_at) SELECT $1, 'v' || n, 'low', 'draft', now() FROM generate_series(1, 60) n`,
+      [model.id],
+    );
+    const many = await queriesFor();
+    expect([one.rows, many.rows]).toEqual([1, 50]);
+    expect(one.queries).toBeGreaterThan(0);
+    expect(many.queries).toBe(one.queries);
+  });
 });

@@ -1,8 +1,9 @@
-import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, lt, max, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, lt, max, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { users } from "@/db/auth-schema";
 import type { Db } from "@/db/client";
 import {
+  findings,
   historyEntries,
   models,
   modelVersions,
@@ -11,7 +12,10 @@ import {
 } from "@/db/schema";
 import { NotFound, PermissionDenied } from "@/domain/errors";
 import { WORK_ACTIONS, can, effectiveStatus, type Actor, type Origin, type Risk, type Status } from "@/domain/lifecycle";
-import type { RegistryFilter } from "@/domain/registry-filter";
+import type { FindingsFilter, RegistryFilter } from "@/domain/registry-filter";
+import type { VulnerabilitySummary } from "@/domain/vulnerabilities/summary";
+import { summariesFor, type SummaryOptions } from "./finding-queries";
+import { isCurrent, isSeriousInSql } from "./finding-rows";
 import { parseId } from "./input";
 
 export const PAGE_SIZE = 50;
@@ -29,6 +33,7 @@ export type RegistryRow = Readonly<{
   status: Status;
   expiresOn: string | null;
   conditions: string | null;
+  vulnerabilities: VulnerabilitySummary;
 }>;
 
 export type ModelDetail = Readonly<{
@@ -82,16 +87,46 @@ function containsText(text: string): SQL | undefined {
   return or(ilike(models.name, pattern), ilike(users.name, pattern), ilike(models.provider, pattern));
 }
 
+function hasFindings(db: Db, wanted: FindingsFilter | null): SQL | undefined {
+  if (wanted === null) return undefined;
+  const isWanted =
+    wanted === "affected"
+      ? eq(findings.status, "affected")
+      : // Answers that wait for confirmation do not count yet.
+        or(eq(findings.status, "waiting"), and(eq(findings.status, "open"), isSeriousInSql));
+  return exists(
+    db
+      .select({ found: sql`1` })
+      .from(findings)
+      .where(and(eq(findings.versionId, modelVersions.id), isWanted, isCurrent(db))),
+  );
+}
+
+/** Adds what is known about vulnerabilities, with the same number of queries for any number of rows. */
+async function withVulnerabilities<T extends { versionId: string }>(
+  db: Db,
+  rows: readonly T[],
+  options: SummaryOptions,
+): Promise<(T & Pick<RegistryRow, "vulnerabilities">)[]> {
+  const summaries = await summariesFor(db, rows.map(({ versionId }) => versionId), options);
+  return rows.flatMap((row) => {
+    const vulnerabilities = summaries.get(row.versionId);
+    return vulnerabilities ? [{ ...row, vulnerabilities }] : [];
+  });
+}
+
 export async function search(
   db: Db,
   filter: RegistryFilter,
   today: string,
+  options: SummaryOptions,
 ): Promise<{ rows: RegistryRow[]; total: number }> {
   const matches = and(
     containsText(filter.text),
     hasStatus(filter.status, today),
     filter.risk ? eq(modelVersions.risk, filter.risk) : undefined,
     filter.origin ? eq(models.origin, filter.origin) : undefined,
+    hasFindings(db, filter.findings),
   );
   const [rows, [{ total }]] = await Promise.all([
     db
@@ -110,11 +145,16 @@ export async function search(
       .innerJoin(users, eq(users.id, models.ownerId))
       .where(matches),
   ]);
-  return { rows: rows.map((row) => ({ ...row, status: effectiveStatus(row.status, row.expiresOn, today) })), total };
+  const current = rows.map((row) => ({ ...row, status: effectiveStatus(row.status, row.expiresOn, today) }));
+  return { rows: await withVulnerabilities(db, current, options), total };
 }
 
 /** Versions waiting for a decision, the longest waiting first. */
-export async function reviewQueue(db: Db, actor: Actor): Promise<(RegistryRow & { canDecide: boolean })[]> {
+export async function reviewQueue(
+  db: Db,
+  actor: Actor,
+  options: SummaryOptions,
+): Promise<(RegistryRow & { canDecide: boolean })[]> {
   if (actor.role !== "approver" && actor.role !== "admin") throw new PermissionDenied();
   const submissions = db
     .select({ versionId: historyEntries.versionId, seq: max(historyEntries.seq).as("submission_seq") })
@@ -144,13 +184,19 @@ export async function reviewQueue(db: Db, actor: Actor): Promise<(RegistryRow & 
     );
   const editedByActor = new Set(ownEdits.map((edit) => edit.versionId));
 
-  return rows.map(({ row, ownerId, submitterId }) => {
+  const queue = rows.map(({ row, ownerId, submitterId }) => {
     const editorIds = new Set(editedByActor.has(row.versionId) ? [actor.id] : []);
     return { ...row, canDecide: can("approve", actor, { status: row.status, ownerId, submitterId, editorIds }) };
   });
+  return withVulnerabilities(db, queue, options);
 }
 
-export async function getModel(db: Db, modelId: string, today: string): Promise<ModelDetail> {
+export async function getModel(
+  db: Db,
+  modelId: string,
+  today: string,
+  options: SummaryOptions,
+): Promise<ModelDetail> {
   const rows = await db
     .select({ row: rowColumns, ownerId: models.ownerId })
     .from(modelVersions)
@@ -161,6 +207,10 @@ export async function getModel(db: Db, modelId: string, today: string): Promise<
   // Every model has at least one version, because both are created together.
   if (rows.length === 0) throw new NotFound();
   const { row, ownerId } = rows[0];
+  const versions = rows.map((version) => ({
+    ...version.row,
+    status: effectiveStatus(version.row.status, version.row.expiresOn, today),
+  }));
   return {
     id: row.modelId,
     name: row.name,
@@ -168,10 +218,7 @@ export async function getModel(db: Db, modelId: string, today: string): Promise<
     provider: row.provider,
     ownerId,
     ownerName: row.ownerName,
-    versions: rows.map((version) => ({
-      ...version.row,
-      status: effectiveStatus(version.row.status, version.row.expiresOn, today),
-    })),
+    versions: await withVulnerabilities(db, versions, options),
   };
 }
 

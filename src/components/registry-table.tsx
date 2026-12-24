@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { StatusBadge } from "@/components/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { VulnerabilityNotice } from "@/components/vulnerability-notice";
 import { formatDate } from "@/lib/dates";
 import { ORIGIN_LABELS, RISK_LABELS } from "@/lib/labels";
 import type { RegistryRow } from "@/services/queries";
@@ -16,7 +17,7 @@ export function RegistryTable({ label, rows }: RegistryTableProps) {
     <Table aria-label={label}>
       <TableHeader>
         <TableRow>
-          {["Model", "Version", "Owner", "Origin", "Risk", "Status", "Conditions", "Review due"].map((title) => (
+          {["Model", "Version", "Owner", "Origin", "Risk", "Status", "Conditions", "Vulnerabilities", "Review due"].map((title) => (
             <TableHead key={title}>{title}</TableHead>
           ))}
         </TableRow>
@@ -43,6 +44,9 @@ export function RegistryTable({ label, rows }: RegistryTableProps) {
               <StatusBadge status={row.status} />
             </TableCell>
             <TableCell className="min-w-48 whitespace-pre-wrap">{row.conditions}</TableCell>
+            <TableCell className="min-w-48 whitespace-normal">
+              <VulnerabilityNotice summary={row.vulnerabilities} />
+            </TableCell>
             <TableCell>{row.expiresOn && formatDate(row.expiresOn)}</TableCell>
           </TableRow>
         ))}

@@ -1,16 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { nameOf } from "@/components/findings-list";
 import { Markdown } from "@/components/markdown";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { VulnerabilityNotice } from "@/components/vulnerability-notice";
 import { WorkflowButtons } from "@/components/workflow-buttons";
 import { getDb } from "@/db/client";
 import { SECTIONS } from "@/domain/card";
 import type { Details } from "@/domain/details";
 import { ACTIONS, can, canManage, effectiveStatus, type Status } from "@/domain/lifecycle";
-import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
+import { findingsMark, isOpen } from "@/domain/vulnerabilities/findings-mark";
 import { EXPORT_FORMATS } from "@/exports/formats";
 import { requireActor } from "@/lib/actor";
 import { evidenceKey } from "@/lib/evidence-key";
@@ -18,7 +20,8 @@ import { formatDate, formatDateTime, todayUtc } from "@/lib/dates";
 import { detailRows } from "@/lib/detail-rows";
 import { ORIGIN_LABELS, RISK_LABELS } from "@/lib/labels";
 import { orNotFound } from "@/lib/pages";
-import { listFindings } from "@/services/finding-queries";
+import { summaryOptions } from "@/lib/summary-options";
+import { listFindings, summaryFor } from "@/services/finding-queries";
 import { factsOf, getVersion, type VersionDetail } from "@/services/registry";
 
 export const metadata: Metadata = { title: "Model card" };
@@ -121,8 +124,8 @@ function Exports({ versionId, hasEvidence }: { versionId: string; hasEvidence: b
 export default async function VersionPage({ params }: PageProps<"/versions/[id]">) {
   const actor = await requireActor();
   const { id } = await params;
-  const [version, facts, findings] = await orNotFound(
-    Promise.all([getVersion(getDb(), id), factsOf(getDb(), id), listFindings(getDb(), id)]),
+  const [version, facts, findings, vulnerabilities] = await orNotFound(
+    Promise.all([getVersion(getDb(), id), factsOf(getDb(), id), listFindings(getDb(), id), summaryFor(getDb(), id, summaryOptions())]),
   );
   const status = effectiveStatus(version.status, version.expiresOn, todayUtc());
   const isEditable = version.status === "draft" && canManage(actor, version.model.ownerId);
@@ -156,6 +159,7 @@ export default async function VersionPage({ params }: PageProps<"/versions/[id]"
         </div>
       </header>
       <UsageNotice status={status} conditions={version.conditions} />
+      <VulnerabilityNotice summary={vulnerabilities} />
       <Facts version={version} />
       <Exports versionId={id} hasEvidence={evidenceKey() !== null} />
       {isOwnWork && <p>You cannot review this version, because you worked on it or own the model.</p>}
@@ -163,6 +167,7 @@ export default async function VersionPage({ params }: PageProps<"/versions/[id]"
         versionId={id}
         revision={version.revision}
         seenFindings={findingsMark(findings)}
+        openFindings={findings.filter(isOpen).map(nameOf)}
         actions={ACTIONS.filter((action) => can(action, actor, facts))}
       />
       {SECTIONS.map(({ key, title }) => (

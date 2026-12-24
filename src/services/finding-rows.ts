@@ -15,6 +15,9 @@ export const factsFrom = (row: Omit<FindingFacts, "answersCountFrom"> & { answer
   answersCountFrom: row.answersCountFrom?.toISOString() ?? null,
 });
 
+/** The same rule as `isSerious`, in SQL, to count and filter without reading all findings. */
+export const isSeriousInSql = sql<boolean>`(${findings.isExploited} OR ${findings.isMalicious} OR ${findings.severity} NOT IN ('medium', 'low'))`;
+
 /** Findings of components that were removed stay stored, but do not count. */
 export function isCurrent(db: DbOrTx): SQL | undefined {
   const component = db

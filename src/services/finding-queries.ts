@@ -13,7 +13,7 @@ import {
   type FindingState,
 } from "@/domain/vulnerabilities/finding";
 import { summaryOf, tallyOf, type VulnerabilitySummary } from "@/domain/vulnerabilities/summary";
-import { factsFrom, isCurrent, readFindings, type StoredFinding } from "./finding-rows";
+import { factsFrom, isCurrent, isSeriousInSql, readFindings, type StoredFinding } from "./finding-rows";
 import { parseId } from "./input";
 
 type Signed = Readonly<{ reason: string | null; actorName: string; at: string }>;
@@ -80,9 +80,6 @@ export async function listFindings(db: DbOrTx, versionId: string): Promise<Findi
       (a, b) => compareText(a.componentName, b.componentName) || compareText(a.vulnerabilityId, b.vulnerabilityId),
     );
 }
-
-/** The same rule as `isSerious`, in SQL, to count many findings without reading them. */
-const isSeriousInSql = sql<boolean>`(${findings.isExploited} OR ${findings.isMalicious} OR ${findings.severity} NOT IN ('medium', 'low'))`;
 
 export type SummaryOptions = Readonly<{ isSwitchedOn: boolean; now: Date }>;
 

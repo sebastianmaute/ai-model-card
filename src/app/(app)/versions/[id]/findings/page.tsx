@@ -16,9 +16,9 @@ import {
 } from "@/domain/vulnerabilities/finding";
 import { requireActor } from "@/lib/actor";
 import { formatDateTime } from "@/lib/dates";
-import { env } from "@/lib/env";
 import { ANSWER_LABELS, SEVERITY_LABELS } from "@/lib/labels";
 import { orNotFound } from "@/lib/pages";
+import { summaryOptions } from "@/lib/summary-options";
 import { listFindings, summaryFor, type FindingDetail } from "@/services/finding-queries";
 import { suggestionsFor, type Suggestions } from "@/services/finding-takeover";
 import { MAX_AT_ONCE } from "@/services/findings";
@@ -81,9 +81,8 @@ export default async function FindingsPage({ params, searchParams }: PageProps<"
   const actor = await requireActor();
   const [{ id }, query] = [await params, await searchParams];
   const db = getDb();
-  const options = { isSwitchedOn: env().VULNERABILITY_SOURCE !== "off", now: new Date() };
   const [version, facts, summary, all] = await orNotFound(
-    Promise.all([getVersion(db, id), factsOf(db, id), summaryFor(db, id, options), listFindings(db, id)]),
+    Promise.all([getVersion(db, id), factsOf(db, id), summaryFor(db, id, summaryOptions()), listFindings(db, id)]),
   );
   const mode: Mode = canAnswer(actor, facts) ? "answer" : canConfirm(actor, facts) ? "confirm" : null;
   const suggestions = mode === "answer" ? await suggestionsFor(db, id) : null;
