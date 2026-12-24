@@ -11,6 +11,7 @@
     "test:unit": "vitest run --project unit",
     "check": "pnpm run \"/^(lint|typecheck|test:(unit|int))$/\"",
     "test:int": "vitest run --project integration",
+    "test:coverage": "vitest run --coverage",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "create-admin": "tsx --env-file=.env scripts/create-admin.ts",

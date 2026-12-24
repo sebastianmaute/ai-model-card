@@ -11,7 +11,7 @@ export default defineConfig({
     maxWorkers: 4,
     coverage: {
       provider: "v8",
-      include: ["src/domain/**", "src/services/**", "src/exports/**"],
+      include: ["src/domain/**", "src/services/**", "src/exports/**", "src/anchors/**", "src/evidence/**"],
       thresholds: { lines: 80, functions: 80, statements: 80, branches: 80 },
     },
     projects: [
