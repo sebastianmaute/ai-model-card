@@ -6,7 +6,8 @@ import { ECOSYSTEMS, type EcosystemType } from "./ecosystems";
 export type Lookup = Readonly<{ ecosystem: string; name: string; version: string }>;
 
 const EXACT_VERSION = /^v?\d[0-9A-Za-z.+~:_!-]*$/;
-const WILDCARD = /(?:^|\.)x(?:\.|$)/i;
+/** "4.x", and "1.+" as Gradle writes it. */
+const WILDCARD = /(?:^|\.)x(?:\.|$)|\+$/i;
 
 /** A source also answers "latest" or "4.x", but not with what the user meant. */
 export const isExactVersion = (version: string): boolean => EXACT_VERSION.test(version) && !WILDCARD.test(version);
@@ -52,7 +53,9 @@ export function lookupOf(
   }
   if (!Object.hasOwn(ECOSYSTEMS, type)) return { skipped: "type" };
   if (!isExactVersion(version)) return { skipped: "version" };
-  return { lookup: { ecosystem: ECOSYSTEMS[type as EcosystemType], name, version } };
+  // OSV misses advisories for builds such as "2.6.0+cu124", which contain the code of 2.6.0.
+  const asked = type === "pypi" ? version.replace(/\+.*$/, "") : version;
+  return { lookup: { ecosystem: ECOSYSTEMS[type as EcosystemType], name, version: asked } };
 }
 
 export const lookupKey = ({ ecosystem, name, version }: Lookup): string => canonicalJson([ecosystem, name, version]);

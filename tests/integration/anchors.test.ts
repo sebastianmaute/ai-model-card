@@ -1,8 +1,8 @@
 import { asc, eq, sql } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { historyAnchors, historyEntries } from "@/db/schema";
 import { GENESIS_HASH, contentHash, linkHash } from "@/domain/chain";
-import { readTimestamp } from "@/anchors/rfc3161";
+import { readTimestamp, requestTimestamp } from "@/anchors/rfc3161";
 import { PermissionDenied } from "@/domain/errors";
 import { anchorHead, listProofs, type AnchorSettings } from "@/services/anchors";
 import { contentOf } from "@/services/history";
@@ -140,6 +140,8 @@ test("proofs can only be added, and only admins and approvers see them", async (
 const runCommand = (settings: Record<string, string>) => runScript("scripts/anchor-history.ts", settings);
 
 test("the command reports what it did", async () => {
+  // The command is a program of its own, so it always has the real time.
+  vi.useRealTimers();
   await addHistory();
   expect(await runCommand({})).toEqual({ code: 0, output: expect.stringContaining("No outside proofs are switched on") });
   const server = await startTimestampServer();
@@ -179,13 +181,20 @@ test("a proof that is older than what it proves is found", async () => {
   const past = new Date(Date.now() - 300 * 86_400_000);
   const answer = await createTimestampService({ validFrom: new Date(past.getTime() - 86_400_000) });
   const server = await startServer(async ({ body }) => ({ body: await answer(body, past) }));
-  await anchorHead(db, { ...OFF, timestampUrl: server.url });
+  // The app itself does not accept such a proof, because it could never be replaced.
+  const [result] = await anchorHead(db, { ...OFF, timestampUrl: server.url });
+  expect(result).toMatchObject({ outcome: "failed", reason: expect.stringContaining("clock") });
+  const [{ seq, hash }] = await db.select().from(historyEntries).where(eq(historyEntries.seq, 2));
+  const proof = (await requestTimestamp(server.url, hash)).toString("base64");
+  await db.insert(historyAnchors).values({ seq, hash, proof, method: "rfc3161", provider: "127.0.0.1", createdAt: new Date() });
   expect((await verifyHistory(db)).problems).toEqual([
     "Entries up to 2 are dated later than the proof of 127.0.0.1 that covers them.",
   ]);
 });
 
 test("saved output of the commands finds removed entries and proofs", async () => {
+  // The command is a program of its own, so it always has the real time.
+  vi.useRealTimers();
   await addHistory();
   const server = await startTimestampServer();
   const { output } = await runCommand({ TIMESTAMP_URL: server.url });

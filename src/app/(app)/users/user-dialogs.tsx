@@ -14,8 +14,34 @@ import { createUserAction, setPasswordAction, updateUserAction } from "./actions
 const PASSWORD_HINT = `At least ${MIN_PASSWORD_LENGTH} characters. Give it to the user in person or by phone.`;
 const ACCESS_LABELS = { active: "Active", deactivated: "Deactivated" } as const;
 
+type AccessChoice = keyof typeof ACCESS_LABELS;
+type FieldProps<T> = Readonly<{ initial: T; error?: string }>;
+
+// These keep their choice inside the dialog, so that it is forgotten when the dialog closes.
+
+function RoleField({ initial, error }: FieldProps<Role>) {
+  const [role, setRole] = useState(initial);
+  return (
+    <>
+      <SelectField label="Role" value={role} options={ROLE_LABELS} onChange={setRole} error={error} />
+      <input type="hidden" name="role" value={role} />
+    </>
+  );
+}
+
+function AccessField({ initial, error }: FieldProps<AccessChoice>) {
+  const [access, setAccess] = useState(initial);
+  return (
+    <>
+      <SelectField label="Access" value={access} options={ACCESS_LABELS} onChange={setAccess} error={error} />
+      <input type="hidden" name="access" value={access} />
+    </>
+  );
+}
+
+const roleIn = (form: FormData) => form.get("role") as Role;
+
 export function AddUserDialog() {
-  const [role, setRole] = useState<Role>("viewer");
   return (
     <FormDialog
       trigger={<Button>Add user</Button>}
@@ -27,7 +53,7 @@ export function AddUserDialog() {
           name: String(form.get("name")),
           email: String(form.get("email")),
           password: String(form.get("password")),
-          role,
+          role: roleIn(form),
         })
       }
     >
@@ -42,7 +68,7 @@ export function AddUserDialog() {
           <Field label="Password" hint={PASSWORD_HINT} error={fields.password}>
             {(control) => <Input {...control} name="password" type="password" autoComplete="new-password" />}
           </Field>
-          <SelectField label="Role" value={role} options={ROLE_LABELS} onChange={setRole} error={fields.role} />
+          <RoleField initial="viewer" error={fields.role} />
         </>
       )}
     </FormDialog>
@@ -50,8 +76,6 @@ export function AddUserDialog() {
 }
 
 export function EditUserDialog({ user }: { user: UserRow }) {
-  const [role, setRole] = useState<Role>(user.role);
-  const [access, setAccess] = useState<keyof typeof ACCESS_LABELS>(user.isActive ? "active" : "deactivated");
   return (
     <FormDialog
       trigger={
@@ -62,18 +86,12 @@ export function EditUserDialog({ user }: { user: UserRow }) {
       title={`Edit ${user.name}`}
       description="Changes apply at once. Deactivating a user also signs them out."
       submitLabel="Save"
-      action={() => updateUserAction(user.id, { role, isActive: access === "active" })}
+      action={(form) => updateUserAction(user.id, { role: roleIn(form), isActive: form.get("access") === "active" })}
     >
       {(fields) => (
         <>
-          <SelectField label="Role" value={role} options={ROLE_LABELS} onChange={setRole} error={fields.role} />
-          <SelectField
-            label="Access"
-            value={access}
-            options={ACCESS_LABELS}
-            onChange={setAccess}
-            error={fields.isActive}
-          />
+          <RoleField initial={user.role} error={fields.role} />
+          <AccessField initial={user.isActive ? "active" : "deactivated"} error={fields.isActive} />
         </>
       )}
     </FormDialog>

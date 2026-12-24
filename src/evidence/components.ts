@@ -21,6 +21,8 @@ export function checkComponents({ version, components }: Predicate): Finding[] {
 }
 
 function describeCheck(check: Fields): string {
+  // Written before this was recorded.
+  if (check.checkedAt === undefined) return "The package does not say whether it had been checked for known vulnerabilities.";
   const { checkedAt, components, notChecked } = check;
   if (typeof checkedAt !== "string" || typeof components !== "number" || typeof notChecked !== "number") {
     return "When it was approved, it had not been checked for known vulnerabilities.";

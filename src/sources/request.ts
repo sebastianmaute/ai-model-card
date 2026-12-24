@@ -10,8 +10,9 @@ const TOO_MANY_REQUESTS = 429;
 export type RetryDelays = readonly number[];
 export const RETRY_DELAYS: RetryDelays = [1_000, 4_000];
 
-const isTemporary = ({ status }: ServiceError): boolean =>
-  status !== null && (status === TOO_MANY_REQUESTS || status >= 500);
+/** Without a status, the connection failed. An answer that is too large has no cause, and stays too large. */
+const isTemporary = ({ status, cause }: ServiceError): boolean =>
+  status === null ? cause !== undefined : status === TOO_MANY_REQUESTS || status >= 500;
 
 export const unreadable = (service: string): SourceError =>
   new SourceError(`${service} gave an answer that cannot be read.`);

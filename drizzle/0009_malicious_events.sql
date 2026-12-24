@@ -1,0 +1,1 @@
+ALTER TABLE "finding_events" ADD COLUMN "is_malicious" boolean DEFAULT false NOT NULL;

@@ -54,9 +54,9 @@ export async function addEvents(
 ): Promise<void> {
   const now = new Date();
   const added = chosen.map(({ finding, ...content }) => {
-    const { id: findingId, severity, isExploited } = finding.row;
+    const { id: findingId, severity, isExploited, isMalicious } = finding.row;
     const at = timeAfter(finding, now);
-    const event = { id: randomUUID(), findingId, ...content, actorId: actor.id, severity, isExploited };
+    const event = { id: randomUUID(), findingId, ...content, actorId: actor.id, severity, isExploited, isMalicious };
     return { finding, row: { ...event, at }, event: { ...event, at: at.toISOString() } };
   });
   await tx.insert(findingEvents).values(added.map(({ row }) => row));

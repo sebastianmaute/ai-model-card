@@ -6,12 +6,16 @@ const MAX_INDENT = 200;
 const TAB_WIDTH = 4;
 /** The time grows with the square of the marks in a paragraph. This is one paragraph with 4,000 of them. */
 const MAX_MARK_COST = 4_000 ** 2;
+/** Each line of "=" or "-" below text makes a heading. Without empty lines between them, the time grows with the square. */
+const MAX_UNDERLINES = 1_000;
 /** Short table rows are filled up to the width of the header, so only columns times rows shows the size. */
 const MAX_TABLE_CELLS = 20_000;
 
 const CONTAINERS = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))+/;
 const CONTAINER = />|[-+*]|\d+[.)]/g;
 const MARKS = /[*_~`[\]]/g;
+
+const UNDERLINE = /^[ \t>]*(?:=+|-+)[ \t]*$/gm;
 
 const LINE_END = /\r\n|\r|\n/;
 
@@ -37,5 +41,6 @@ export function isTooComplex(text: string): boolean {
   }
   const paragraphs = text.split(/(?:\r\n|\r|\n)[ \t]*(?:\r\n|\r|\n)/);
   const cost = paragraphs.reduce((sum, paragraph) => sum + countOf(paragraph, MARKS) ** 2, 0);
-  return cost > MAX_MARK_COST || paragraphs.some(mayHaveTooManyCells);
+  const hasTooManyUnderlines = paragraphs.some((paragraph) => countOf(paragraph, UNDERLINE) > MAX_UNDERLINES);
+  return cost > MAX_MARK_COST || hasTooManyUnderlines || paragraphs.some(mayHaveTooManyCells);
 }

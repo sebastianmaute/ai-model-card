@@ -45,6 +45,7 @@ pnpm start
 
 - **HTTPS is required.** Put a reverse proxy in front of the app, and set `BETTER_AUTH_URL` to the public `https://` address.
 - **Protect the login limit.** The proxy must set or append `X-Forwarded-For`, must be listed in `TRUSTED_PROXIES`, and must be the only way to reach the app. Otherwise attackers can avoid the limit on login attempts.
+- **Pass on the public address.** The proxy must send the public host name as `Host` or `X-Forwarded-Host`. Otherwise login works, but every form is refused. It must also allow requests of 6 MB, because component files can have 5 MB. For nginx: `proxy_set_header Host $host;` and `client_max_body_size 6m;`.
 - **Limit the database accounts.** Remove a right that only the tests need: `ALTER ROLE modelcard_owner NOCREATEDB;`. Set `DATABASE_OWNER_URL` only while you run migrations.
 - **Install security updates**, above all for Next.js and Better Auth. Run `pnpm audit` regularly.
 - **Back up** the database, `.env` and the signing key, and try to restore them once:
@@ -118,7 +119,7 @@ Auditors only need Node.js 22 or later, and no connection:
 node verify-evidence.mjs FILE --key FINGERPRINT
 ```
 
-It exits with 0 if all checks passed, 1 if something is wrong, and 2 if it ran without `--key` (or `--ca` and `--signer`, see below): then nobody knows who signed the package. With `--timestamp-cert FINGERPRINT`, it also insists on the certificate of the timestamp service.
+It exits with 0 if all checks passed, 1 if something is wrong, and 2 if it ran without `--key` (or `--ca` and `--signer`, see below): then nobody knows who signed the package. With `--timestamp-cert FINGERPRINT`, it also insists that every timestamp has the certificate of the timestamp service, and that one of them covers the last approval. A package that was downloaded right after the approval therefore fails until the daily command has got the next timestamp.
 
 The package is an in-toto statement in a DSSE envelope, signed with ECDSA P-256, so other supply-chain tools can read it too. Its timestamps are standard `.tsr` and `.ots` files in Base64. They were made for the 64 characters of the chain hash as text.
 

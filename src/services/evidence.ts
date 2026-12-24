@@ -47,8 +47,18 @@ async function readChain(db: DbOrTx, versionId: string): Promise<{ chain: string
 
 type Anchor = Awaited<ReturnType<typeof readAnchors>>[number];
 
-const isComplete = ({ method, proof, hash }: Anchor): boolean =>
-  method === "rfc3161" || readOts(Buffer.from(proof, "base64"), hash).blocks.length > 0;
+/** Null if a blockchain proof is damaged. The integrity check reports it, and it proves nothing in a package. */
+function blocksOf({ proof, hash }: Anchor): number | null {
+  try {
+    return readOts(Buffer.from(proof, "base64"), hash).blocks.length;
+  } catch (error) {
+    if (error instanceof ProofError) return null;
+    throw error;
+  }
+}
+
+const isReadable = (anchor: Anchor): boolean => anchor.method === "rfc3161" || blocksOf(anchor) !== null;
+const isComplete = (anchor: Anchor): boolean => anchor.method === "rfc3161" || (blocksOf(anchor) ?? 0) > 0;
 
 /**
  * For each entry the first proof of each kind that covers it, because that one shows the earliest time.
@@ -69,7 +79,7 @@ async function readProofs(db: DbOrTx, entries: Entries): Promise<Predicate["proo
 
 function covering(anchors: readonly Anchor[], seq: number): Anchor | undefined {
   const candidates = anchors.filter((anchor) => anchor.seq >= seq);
-  return candidates.find(isComplete) ?? candidates[0];
+  return candidates.find(isComplete) ?? candidates.find(isReadable);
 }
 
 async function readPeople(db: DbOrTx, version: VersionDetail, entries: Entries): Promise<Predicate["people"]> {

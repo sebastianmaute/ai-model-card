@@ -1,6 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { describe, expect, onTestFinished, test } from "vitest";
 import { lookupKey, type Lookup } from "@/domain/vulnerabilities/lookup";
 import { osvSource } from "@/sources/osv";
+import { requestJson } from "@/sources/request";
 import { SourceError, type Advisory } from "@/sources/source";
 import { startServer } from "../local-server";
 import { addressesOf, osvData, osvService, queriesOf, type OsvData } from "../osv-service";
@@ -188,6 +191,20 @@ describe("failures", () => {
   test("pages without an end", async () => {
     const endless = { body: JSON.stringify({ results: [{ vulns: [{ id: "GHSA-1" }], next_page_token: "x" }] }) };
     expect(await failing(only("/v1/querybatch", endless))).toBe("OSV gave an answer that cannot be read.");
+  });
+
+  test("a dropped connection is repeated", async () => {
+    let requests = 0;
+    const server = createServer((request, response) => {
+      requests += 1;
+      if (requests === 1) request.socket.destroy();
+      else response.end("{}");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => void server.close());
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    expect(await requestJson("OSV", url, {}, [0])).toEqual({});
+    expect(requests).toBe(2);
   });
 
   test("nobody there", async () => {

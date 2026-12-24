@@ -253,6 +253,7 @@ export const findingEvents = pgTable(
     at: time("at").notNull(),
     severity: text("severity", { enum: SEVERITIES }).notNull(),
     isExploited: boolean("is_exploited").notNull(),
+    isMalicious: boolean("is_malicious").notNull().default(false),
   },
   (t) => [
     index("finding_events_finding").on(t.findingId),

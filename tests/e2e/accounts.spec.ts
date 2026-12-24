@@ -150,3 +150,31 @@ test("dialogs work under the strict policy", async ({ openAs }) => {
   await page.mouse.wheel(0, 500);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
+
+test("a role that was not saved is forgotten", async ({ openAs }) => {
+  const user = await makeUser("viewer");
+  const page = await openAs("admin");
+  await page.goto("/users");
+  const role = page.getByRole("combobox", { name: "Role" });
+  for (const button of [`Edit ${user.name}`, "Add user"]) {
+    await page.getByRole("button", { name: button }).click();
+    await role.click();
+    await page.getByRole("option", { name: "Admin" }).click();
+    await expect(role).toHaveText("Admin");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await page.getByRole("button", { name: button }).click();
+    await expect(role).toHaveText("Viewer");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+  }
+});
+
+test("dialogs can be scrolled in a small window", async ({ openAs }) => {
+  const page = await openAs("admin");
+  await page.setViewportSize({ width: 683, height: 330 });
+  await page.goto("/users");
+  await page.getByRole("button", { name: "Add user" }).click();
+  await page.getByRole("button", { name: "Create user" }).click();
+  await expect(page.getByText("Enter a name.")).toBeVisible();
+});

@@ -1,7 +1,7 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import { PUBLIC_CALENDARS, isPublicCalendar, readOts, requestOts, upgradeOts } from "@/anchors/opentimestamps";
 import { ProofError } from "@/anchors/proof-error";
-import { isTooEarly, readTimestamp, requestTimestamp } from "@/anchors/rfc3161";
+import { isCurrent, isTooEarly, readTimestamp, requestTimestamp } from "@/anchors/rfc3161";
 import type { Db, DbOrTx } from "@/db/client";
 import { historyAnchors, historyEntries, type AnchorMethod } from "@/db/schema";
 import { PermissionDenied } from "@/domain/errors";
@@ -43,16 +43,20 @@ type Position = Readonly<{ seq: number; hash: string }>;
 type Service = Readonly<{ method: AnchorMethod; provider: string; request: (hash: string) => Promise<Buffer> }>;
 type StoredAnchor = typeof historyAnchors.$inferSelect;
 
-/** Refuses the timestamp if its certificate is not one of the expected ones. */
+/** Refuses a timestamp with an unexpected certificate or a wrong time. Stored ones cannot be replaced. */
 export async function requestFromSigner(
   url: string,
   content: string | Uint8Array,
   signers: readonly string[],
 ): Promise<Buffer> {
   const proof = await requestTimestamp(url, content);
-  const { fingerprint } = await readTimestamp(proof, content);
+  const timestamp = await readTimestamp(proof, content);
+  const { fingerprint } = timestamp;
   if (signers.length > 0 && !signers.includes(fingerprint)) {
     throw new ProofError(`The timestamp was signed with an unexpected certificate: ${fingerprint}`);
+  }
+  if (!isCurrent(timestamp, new Date())) {
+    throw new ProofError(`The clock of the timestamp service differs too much from ours. It says ${timestamp.at.toISOString()}.`);
   }
   return proof;
 }

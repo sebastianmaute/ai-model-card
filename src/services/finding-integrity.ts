@@ -21,12 +21,23 @@ const ADDED_FIELDS = ["id", "title", "description", "severity", "url", "reporter
 const hashOf = (value: Fields, names: readonly string[]): string =>
   sha256(canonicalJson(Object.fromEntries(names.map((name) => [name, value[name] ?? null]))));
 
+/** Entries from before `isMalicious` was recorded do not have it, and the database then says false. */
+const eventHash = (event: Fields): string =>
+  hashOf({ ...event, isMalicious: event.isMalicious === true }, [...EVENT_FIELDS, "isMalicious"]);
+
+/** Nobody can change a finding that was added by hand, and no check touches it. */
+const isAsAdded = (row: typeof findings.$inferSelect): boolean =>
+  row.isReported &&
+  !row.isExploited &&
+  !row.isMalicious &&
+  [row.mergedInto, row.answersCountFrom, row.componentKey].every((value) => value === null);
+
 /** Adds what one more history entry says. */
 export function withEntry(before: Hashes | undefined, { action, actorId, snapshot }: EntryContent): Hashes {
   const { events, added } = before ?? NOTHING;
   const content = fieldsOf(snapshot);
   if (EVENT_ACTIONS.includes(action)) {
-    return { added, events: [...events, ...listOf(content.events).map((event) => hashOf(fieldsOf(event), EVENT_FIELDS))] };
+    return { added, events: [...events, ...listOf(content.events).map((event) => eventHash(fieldsOf(event)))] };
   }
   if (action !== "add_finding") return { events, added };
   const hashes = listOf(content.added).map((finding) => hashOf({ ...fieldsOf(finding), reporterId: actorId }, ADDED_FIELDS));
@@ -49,9 +60,8 @@ export async function findingDifferences(
     .select({ versionId, id, severity, isExploited, isMalicious, isReported, answersCountFrom, mergedInto, status, hasChanged })
     .from(findings)
     .where(isWanted);
-  const { title, description, url, reporterId } = findings;
   const manual = await db
-    .select({ versionId, id, title, description, severity, url, reporterId })
+    .select()
     .from(findings)
     .where(and(isWanted, eq(findings.kind, "manual")));
   const events = (
@@ -68,7 +78,7 @@ export async function findingDifferences(
   const eventsFor = Map.groupBy(events, (row) => row.mergedInto ?? row.event.findingId);
   return new Map(
     versionIds.map((version) => {
-      const stored = (eventsOf.get(version) ?? []).map(({ event }) => hashOf(event, EVENT_FIELDS));
+      const stored = (eventsOf.get(version) ?? []).map(({ event }) => eventHash(event));
       const added = (manualOf.get(version) ?? []).map((row) => hashOf(row, ADDED_FIELDS));
       const expected = recorded.get(version) ?? NOTHING;
       const isStatusRight = (rowsOf.get(version) ?? []).every((row) => {
@@ -81,7 +91,7 @@ export async function findingDifferences(
         version,
         [
           ...(isSameSet(stored, expected.events) ? [] : ["answers to findings"]),
-          ...(isSameSet(added, expected.added) ? [] : ["findings added by hand"]),
+          ...(isSameSet(added, expected.added) && (manualOf.get(version) ?? []).every(isAsAdded) ? [] : ["findings added by hand"]),
           ...(isStatusRight ? [] : ["status of findings"]),
         ],
       ];

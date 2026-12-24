@@ -76,3 +76,17 @@ test("wrong and damaged proofs are refused", () => {
   const deep = Buffer.concat([proof.subarray(0, 65), Buffer.alloc(9_000, 0x08)]);
   expect(() => readOts(deep, "Hello World!\n")).toThrow(ProofError);
 });
+
+const PENDING_TAG = Buffer.from("83dfe30d2ef90c8e", "hex");
+
+test.each([
+  ["a promise that cannot be read", Buffer.concat([Buffer.from([0]), PENDING_TAG, Buffer.from([1, 4])])],
+  ["no promise at all", Buffer.concat([Buffer.from([0]), Buffer.alloc(8, 1), Buffer.from([1, 4])])],
+  ["a path that is too deep", Buffer.concat([Buffer.alloc(255, 0x08), Buffer.from([0]), PENDING_TAG, Buffer.from([2, 1, 0x61])])],
+])("one bad calendar does not spoil the proof: %s", async (_name, body) => {
+  const calendar = await startCalendar();
+  const bad = await startServer(() => ({ body }));
+  const proof = await requestOts(HASH, [bad.url, calendar.url]);
+  expect(readOts(proof, HASH).pending).toEqual([calendar.url]);
+  await expect(requestOts(HASH, [bad.url])).rejects.toThrow(ProofError);
+});

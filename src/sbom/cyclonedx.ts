@@ -43,18 +43,19 @@ function isPackage(component: Fields): boolean {
 const placesOf = (component: Fields): string[] =>
   listOf(component.externalReferences)
     .map(fieldsOf)
-    .filter(({ type }) => type === "distribution")
+    .filter(({ type }) => type === "distribution" || type === "vcs")
     .map(({ url }) => textOf(url));
 
 /** The product that the file is about. */
 export const productOf = (document: Fields): string | null =>
   textOf(fieldsOf(fieldsOf(document.metadata).component).name) || null;
 
-/** All components, also nested ones. */
+/** All components, also nested ones and those inside the described product. */
 export function readCycloneDx(document: Fields): Entry[] {
   const entries: Entry[] = [];
   // A list instead of recursion, because files can be nested deeper than the call stack allows.
-  const waiting = [...listOf(document.components)].reverse();
+  const product = fieldsOf(fieldsOf(document.metadata).component);
+  const waiting = [...listOf(document.components), ...listOf(product.components)].reverse();
   while (waiting.length > 0) {
     const component = fieldsOf(waiting.pop());
     const nested = listOf(component.components);
@@ -71,8 +72,9 @@ export function readCycloneDx(document: Fields): Entry[] {
   return entries;
 }
 
+/** False if other tools changed the file, because they may have added packages of their own. */
 export function isCycloneDxFromSyft(document: Fields): boolean {
   const { tools } = fieldsOf(document.metadata);
   const list = Array.isArray(tools) ? tools : listOf(fieldsOf(tools).components);
-  return list.some((tool) => textOf(fieldsOf(tool).name).toLowerCase() === "syft");
+  return list.length > 0 && list.every((tool) => textOf(fieldsOf(tool).name).toLowerCase() === "syft");
 }
