@@ -99,7 +99,10 @@ function UsageNotice({ status, conditions }: { status: Status; conditions: strin
   );
 }
 
-/** Plain links and a plain form, because these addresses return files and not pages. */
+/**
+ * Plain links and a plain form, because these addresses return files and not pages.
+ * Without `download`, which would save the login page as the file once the session has ended.
+ */
 function Exports({ versionId, evidence }: { versionId: string; evidence: EvidenceStatus }) {
   return (
     <nav aria-label="Export" className="flex flex-wrap items-center gap-4 text-sm">
@@ -108,7 +111,6 @@ function Exports({ versionId, evidence }: { versionId: string; evidence: Evidenc
         <a
           key={name}
           href={`/versions/${versionId}/export/${name}`}
-          download
           className="text-primary underline underline-offset-4"
         >
           {label}

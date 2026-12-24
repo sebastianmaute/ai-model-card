@@ -27,7 +27,9 @@ const REPOSITORY_PATH = /^\/(?:artifactory|nexus|repository|content\/(?:groups|r
 /** A file to install, and not a home page. */
 const PACKAGE_FILE = /\.(?:tgz|tar\.(?:gz|bz2|xz)|zip|whl|egg|jar|war|aar|pom|crate|nupkg|gem|deb|apk)$/i;
 /** The short form of SSH addresses: "git@host:path" */
-const SHORT_SSH = /^[\w.-]+@([\w.-]+):(?!\/\/)/;
+const SHORT_SSH = /^(?:git\+)?[\w.-]+@([\w.-]+):(?!\/\/)/;
+/** The same with a scheme in front, as npm writes it: "git+ssh://git@host:path". A number is a port and not a path. */
+const SHORT_SSH_WITH_SCHEME = /^((?:git\+)?ssh:\/\/(?:[^@/]*@)?[\w.-]+):(?!\d+(?:\/|$))\/?/i;
 
 /** Maven writes the kind of the repository in front: "scm:git:ssh://host/path" */
 const SCM_PREFIX = /^scm:[a-z]+:/i;
@@ -72,10 +74,12 @@ export function isPublicCode(address: string, publicMirrors: readonly string[]):
  */
 export function isInternalPlace(type: string, stated: string, publicMirrors: readonly string[]): boolean {
   if (/^file:/i.test(stated) || LOCAL_PATH.test(stated)) return true;
-  const address = stated.replace(SCM_PREFIX, "").replace(SHORT_SSH, "ssh://$1/");
+  const address = stated.replace(SCM_PREFIX, "").replace(SHORT_SSH, "ssh://$1/").replace(SHORT_SSH_WITH_SCHEME, "$1/");
   if (!address.includes("://")) return false;
   const place = placeOf(address);
-  if (!place || isPublic(type, address, publicMirrors)) return false;
+  // An SSH address that cannot be read counts as private, to be safe.
+  if (!place) return SSH.test(address);
+  if (isPublic(type, address, publicMirrors)) return false;
   const host = place.host.replace(/:\d+$/, "").toLowerCase();
   return (
     !host.includes(".") ||

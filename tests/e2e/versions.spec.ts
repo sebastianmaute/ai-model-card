@@ -213,6 +213,15 @@ test("exports can be downloaded", async ({ openAs }) => {
   }
 });
 
+test("an export after the session has ended leads to the login page", async ({ openAs }) => {
+  const page = await openAs("viewer");
+  await page.goto(`/versions/${await seedVersion({ status: "approved" })}`);
+  await page.context().clearCookies();
+  await page.getByRole("link", { name: "PDF", exact: true }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+});
+
 test("retired card warns", async ({ openAs }) => {
   const page = await openAs("viewer");
   await page.goto(`/versions/${await seedVersion({ status: "retired" })}`);

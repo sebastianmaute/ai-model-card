@@ -2,10 +2,16 @@
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu;
 /** Characters without any width or ink. U+2800 is an empty Braille sign. */
 const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\u2800]/u;
-/** The same, except where Persian and Indian words or emoji need them to look right. */
+/** Scripts in which joiners change how a word looks. */
+const JOINING = ["Arabic", "Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala", "Khmer"]
+  .map((script) => String.raw`\p{Script=${script}}`)
+  .join("");
+/** The same as `INVISIBLE`, except where words in these scripts or emoji need them to look right. */
 const NEEDLESS_INVISIBLE = new RegExp(
   [
-    String.raw`(?!(?<=[\p{Script=Arabic}\p{Script=Devanagari}\p{Script=Bengali}\p{M}])[\u200c\u200d](?=[\p{Script=Arabic}\p{Script=Devanagari}\p{Script=Bengali}]))`,
+    String.raw`(?!(?<=[${JOINING}\p{M}])[\u200c\u200d](?=[${JOINING}]))`,
+    // Older Bengali and Malayalam texts end words with a joiner after the sign that removes the vowel.
+    String.raw`(?!(?<=[\u09cd\u0d4d])\u200d)`,
     String.raw`(?!(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f])\u200d(?=\p{Extended_Pictographic}))`,
     String.raw`(?!(?<=\p{Extended_Pictographic})\ufe0f)`,
     INVISIBLE.source,
