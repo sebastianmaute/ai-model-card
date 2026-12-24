@@ -1,0 +1,30 @@
+import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
+import PDFDocument from "pdfkit";
+import { SECTIONS } from "@/domain/card";
+import type { ExportData } from "./data";
+import { factsOfExport, warningOf } from "./facts";
+
+const FONT = join(process.cwd(), "assets", "DejaVuSans.ttf");
+
+/** pdfkit has no tab stops, and would draw a box for a carriage return. */
+const printable = (text: string): string => text.replaceAll("\r\n", "\n").replaceAll("\r", "\n").replaceAll("\t", "    ");
+
+/** Prints the card text as written, without interpreting Markdown. */
+export async function toPdf(data: ExportData): Promise<Buffer> {
+  const title = `${data.model} ${data.version}`;
+  const pdf = new PDFDocument({ size: "A4", margin: 56, font: FONT, info: { Title: title }, lang: "en" });
+  const finished = buffer(pdf);
+
+  pdf.fontSize(18).text(printable(title));
+  const warning = warningOf(data);
+  if (warning) pdf.moveDown(0.5).fontSize(12).text(warning, { underline: true });
+  pdf.moveDown(0.5).fontSize(10);
+  for (const [label, value] of factsOfExport(data)) pdf.text(printable(`${label}: ${value}`));
+  for (const { key, title: heading } of SECTIONS) {
+    pdf.moveDown().fontSize(13).text(heading);
+    pdf.moveDown(0.25).fontSize(10).text(printable(data.card[key]) || "Not filled in.");
+  }
+  pdf.end();
+  return finished;
+}

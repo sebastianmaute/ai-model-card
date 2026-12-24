@@ -9,6 +9,7 @@ import { WorkflowButtons } from "@/components/workflow-buttons";
 import { getDb } from "@/db/client";
 import { SECTIONS } from "@/domain/card";
 import { ACTIONS, can, canManage, effectiveStatus, type Status } from "@/domain/lifecycle";
+import { EXPORT_FORMATS } from "@/exports/formats";
 import { requireActor } from "@/lib/actor";
 import { formatDate, formatDateTime, todayUtc } from "@/lib/dates";
 import { ORIGIN_LABELS, RISK_LABELS } from "@/lib/labels";
@@ -50,6 +51,11 @@ function UsageNotice({ status, conditions }: { status: Status; conditions: strin
           <AlertTitle>Do not use: approval has expired</AlertTitle>
         </Alert>
       )}
+      {status === "retired" && (
+        <Alert variant="destructive">
+          <AlertTitle>Do not use: this version is retired</AlertTitle>
+        </Alert>
+      )}
       {conditions && (
         <section aria-labelledby="conditions" className="rounded-lg border-2 border-primary bg-card p-4">
           <h2 id="conditions" className="font-semibold">
@@ -59,6 +65,25 @@ function UsageNotice({ status, conditions }: { status: Status; conditions: strin
         </section>
       )}
     </>
+  );
+}
+
+/** Plain links, because these addresses return files and not pages. */
+function Exports({ versionId }: { versionId: string }) {
+  return (
+    <nav aria-label="Export" className="flex flex-wrap gap-4 text-sm">
+      <span className="text-muted-foreground">Export as</span>
+      {[...EXPORT_FORMATS].map(([name, { label }]) => (
+        <a
+          key={name}
+          href={`/versions/${versionId}/export/${name}`}
+          download
+          className="text-primary underline underline-offset-4"
+        >
+          {label}
+        </a>
+      ))}
+    </nav>
   );
 }
 
@@ -93,6 +118,7 @@ export default async function VersionPage({ params }: PageProps<"/versions/[id]"
       </header>
       <UsageNotice status={status} conditions={version.conditions} />
       <Facts version={version} />
+      <Exports versionId={id} />
       {isOwnWork && <p>You cannot review this version, because you worked on it or own the model.</p>}
       <WorkflowButtons
         versionId={id}

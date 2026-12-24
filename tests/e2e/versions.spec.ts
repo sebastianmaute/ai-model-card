@@ -193,3 +193,24 @@ test("card, edit form and approval dialog are accessible", async ({ openAs }) =>
   await expect(approver.getByRole("dialog")).toBeVisible();
   await expectAccessible(approver);
 });
+
+test("exports can be downloaded", async ({ openAs }) => {
+  const page = await openAs("viewer");
+  const name = uniqueName("Exported");
+  await page.goto(`/versions/${await seedVersion({ name, status: "approved" })}`);
+  for (const [label, extension] of [
+    ["PDF", "pdf"],
+    ["Markdown", "md"],
+    ["JSON", "json"],
+  ]) {
+    const download = page.waitForEvent("download");
+    await page.getByRole("link", { name: label, exact: true }).click();
+    expect((await download).suggestedFilename()).toBe(`${name.toLowerCase().replaceAll(" ", "-")}-1.0.${extension}`);
+  }
+});
+
+test("retired card warns", async ({ openAs }) => {
+  const page = await openAs("viewer");
+  await page.goto(`/versions/${await seedVersion({ status: "retired" })}`);
+  await expect(page.getByText("Do not use: this version is retired")).toBeVisible();
+});

@@ -12,6 +12,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // pdfkit reads its own data files, which bundling would break.
+  serverExternalPackages: ["pdfkit"],
+  outputFileTracingIncludes: { "/versions/*/export/*": ["./assets/**"] },
   // A card has up to seven sections of 100,000 characters each.
   experimental: { serverActions: { bodySizeLimit: "4mb" } },
   async headers() {
