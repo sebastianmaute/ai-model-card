@@ -12,7 +12,8 @@
     "check": "pnpm run \"/^(lint|typecheck|test:(unit|int))$/\"",
     "test:int": "vitest run --project integration",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "create-admin": "tsx --env-file=.env scripts/create-admin.ts"
   },
   "dependencies": {
     "better-auth": "^1.7.31",

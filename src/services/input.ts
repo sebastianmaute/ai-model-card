@@ -1,0 +1,26 @@
+import { z } from "zod";
+import { NotFound, ValidationFailed } from "@/domain/errors";
+
+/** Checks input from outside, and reports the first problem of each field. */
+export function parseInput<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
+  const result = schema.safeParse(input);
+  if (result.success) return result.data;
+  const problems = result.error.issues.map((issue) => [issue.path.join("."), issue.message] as const);
+  // Later entries win, so the reversed list keeps the first problem.
+  throw new ValidationFailed(Object.fromEntries(problems.toReversed()));
+}
+
+/** A malformed id cannot exist, so it is treated like an unknown one. */
+export function parseId(id: string): string {
+  if (!z.guid().safeParse(id).success) throw new NotFound();
+  return id;
+}
+
+const UNIQUE_VIOLATION = "23505";
+
+/** The name of the unique rule that an error is about, if any. */
+export function violatedUniqueRule(error: unknown): string | undefined {
+  const cause = (error as { cause?: unknown } | undefined)?.cause ?? error;
+  const { code, constraint } = (cause ?? {}) as { code?: string; constraint?: string };
+  return code === UNIQUE_VIOLATION ? constraint : undefined;
+}
