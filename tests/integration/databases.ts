@@ -4,6 +4,8 @@ import { Client } from "pg";
 
 export const TEST_DATABASE_COUNT = 4;
 
+export const E2E_DATABASE = "modelcard_e2e";
+
 export const testDatabaseName = (number: number): string => `modelcard_test_${number}`;
 
 export function withDatabase(url: string, database: string): string {

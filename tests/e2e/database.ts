@@ -1,0 +1,80 @@
+import { createDb } from "@/db/client";
+import { modelVersions, models } from "@/db/schema";
+import type { Origin, Risk, Role, Status } from "@/domain/lifecycle";
+import { users } from "@/db/auth-schema";
+import { createUser } from "@/services/users";
+import { eq } from "drizzle-orm";
+import { E2E_DATABASE, requireSetting, withDatabase } from "../integration/databases";
+import { FULL_CARD } from "../full-card";
+
+export const PASSWORD = "correct horse battery";
+export const emailOf = (role: Role): string => `${role}@example.test`;
+
+/** Tests write directly through the owner account, so that they can create any state. */
+export const { db: ownerDb, pool: ownerPool } = createDb(
+  withDatabase(requireSetting("DATABASE_OWNER_URL"), E2E_DATABASE),
+);
+
+let counter = 0;
+/** A name that no other test uses, because all tests share one database. */
+export function uniqueName(prefix: string): string {
+  counter += 1;
+  return `${prefix} ${process.env.TEST_WORKER_INDEX}-${counter}-${Date.now().toString(36)}`;
+}
+
+export async function makeUser(role: Role): Promise<{ id: string; email: string; name: string }> {
+  const name = uniqueName("Person");
+  const email = `${name.replaceAll(" ", ".").toLowerCase()}@example.test`;
+  return { id: await createUser(ownerDb, null, { email, name, password: PASSWORD, role }), email, name };
+}
+
+export async function userId(role: Role): Promise<string> {
+  const [user] = await ownerDb.select({ id: users.id }).from(users).where(eq(users.email, emailOf(role)));
+  return user.id;
+}
+
+export type SeedVersion = Readonly<{
+  name: string;
+  label: string;
+  status: Status;
+  risk: Risk;
+  origin: Origin;
+  provider: string | null;
+  conditions: string | null;
+  expiresOn: string;
+  purpose: string;
+}>;
+
+/** Adds a model with one version, owned by the shared model owner. Returns the version's id. */
+export async function seedVersion(over: Partial<SeedVersion> = {}): Promise<string> {
+  const status = over.status ?? "draft";
+  const hasApproval = status === "approved" || status === "expired" || status === "retired";
+  const owner = await userId("model_owner");
+  const [model] = await ownerDb
+    .insert(models)
+    .values({
+      name: over.name ?? uniqueName("Model"),
+      ownerId: owner,
+      origin: over.origin ?? "in_house",
+      provider: over.provider,
+    })
+    .returning({ id: models.id });
+  const [version] = await ownerDb
+    .insert(modelVersions)
+    .values({
+      ...FULL_CARD,
+      ...(over.purpose === undefined ? {} : { purpose: over.purpose }),
+      modelId: model.id,
+      label: over.label ?? "1.0",
+      risk: over.risk ?? "low",
+      status: status === "expired" ? "approved" : status,
+      submitterId: status === "draft" ? null : owner,
+      approverId: hasApproval ? await userId("approver") : null,
+      approvedAt: hasApproval ? new Date("2020-01-01T10:00:00Z") : null,
+      expiresOn: hasApproval ? (over.expiresOn ?? (status === "expired" ? "2020-06-30" : "2999-12-31")) : null,
+      conditions: over.conditions,
+      createdAt: new Date(),
+    })
+    .returning({ id: modelVersions.id });
+  return version.id;
+}

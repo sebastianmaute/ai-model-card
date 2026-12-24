@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { users } from "@/db/auth-schema";
 import { createDb, getDb } from "@/db/client";
-import type { Card } from "@/domain/card";
 import type { Actor, Role } from "@/domain/lifecycle";
 import { createModel, saveCard } from "@/services/registry";
+import { FULL_CARD } from "../full-card";
 import { requireSetting } from "./databases";
 
 /** The app's own connection, with the app account's limited rights. */
@@ -44,15 +44,7 @@ export function databaseError(error: unknown): { code?: string; message: string 
   return (cause ?? error) as { code?: string; message: string };
 }
 
-export const FULL_CARD: Card = {
-  purpose: "Sorts incoming mail.",
-  outOfScope: "Decisions about people.",
-  trainingData: "Internal mail from 2025.",
-  evaluation: "F1 of 0.92 on held-out mail.",
-  limitations: "English and German only.",
-  risks: "Misrouted mail; a person reviews samples.",
-  contacts: "ml-team@example.test",
-};
+export { FULL_CARD };
 
 let modelNumber = 0;
 

@@ -3,6 +3,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { eq } from "drizzle-orm";
 import { accounts, rateLimits, sessions, users, verifications } from "@/db/auth-schema";
 import { getDb, type Db } from "@/db/client";
+import { logError } from "@/lib/action-result";
 import { env, type Env } from "@/lib/env";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-rules";
 
@@ -48,8 +49,10 @@ export function createAuth(db: Db, settings: Env) {
       storage: "database",
       customRules: { "/sign-in/email": { window: 60, max: 10 } },
     },
-    // Without the details, which can contain email addresses and query values.
-    logger: { level: "warn", log: (level, message) => console[level === "error" ? "error" : "warn"](message) },
+    // Unexpected errors go to `handleAuthRequest`. Other messages are logged
+    // without their details, which can contain email addresses.
+    onAPIError: { throw: true },
+    logger: { level: "warn", log: (_level, message) => console.warn(message.split("\n")[0]) },
     databaseHooks: {
       session: {
         create: {
@@ -78,5 +81,11 @@ export function getAuth(): Auth {
 /** Answers sign-in and sign-out requests, and nothing else. */
 export async function handleAuthRequest(request: Request, auth: Auth = getAuth()): Promise<Response> {
   const isAllowed = request.method === "POST" && ALLOWED_PATHS.has(new URL(request.url).pathname);
-  return isAllowed ? auth.handler(request) : new Response(null, { status: 404 });
+  if (!isAllowed) return new Response(null, { status: 404 });
+  try {
+    return await auth.handler(request);
+  } catch (error) {
+    logError(error);
+    return new Response(null, { status: 500 });
+  }
 }

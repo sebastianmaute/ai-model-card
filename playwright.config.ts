@@ -1,0 +1,33 @@
+import { existsSync } from "node:fs";
+import { defineConfig, devices } from "@playwright/test";
+import { E2E_DATABASE, requireSetting, withDatabase } from "./tests/integration/databases";
+
+if (existsSync(".env")) process.loadEnvFile(".env");
+
+// `localhost`, not 127.0.0.1: cookies and the login's origin check depend on the name.
+const PORT = 3100;
+const baseURL = `http://localhost:${PORT}`;
+
+export default defineConfig({
+  testDir: "tests/e2e",
+  fullyParallel: true,
+  forbidOnly: true,
+  workers: 4,
+  reporter: [["list"], ["html", { open: "never" }]],
+  use: { baseURL, trace: "retain-on-failure" },
+  projects: [
+    { name: "setup", testMatch: /.*\.setup\.ts/ },
+    { name: "chromium", use: { ...devices["Desktop Chrome"] }, dependencies: ["setup"] },
+  ],
+  webServer: {
+    // The production build, because the security policy differs in development.
+    command: `pnpm exec next start --port ${PORT}`,
+    url: `${baseURL}/login`,
+    env: {
+      DATABASE_URL: withDatabase(requireSetting("DATABASE_URL"), E2E_DATABASE),
+      BETTER_AUTH_SECRET: "only-for-tests-only-for-tests-only-for-tests",
+      BETTER_AUTH_URL: baseURL,
+      TRUSTED_PROXIES: "",
+    },
+  },
+});

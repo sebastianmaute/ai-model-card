@@ -1,5 +1,6 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { sessions } from "@/db/auth-schema";
+import { createDb } from "@/db/client";
 import { getActor } from "@/lib/actor";
 import { createAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
@@ -141,4 +142,20 @@ test("wrong current passwords are limited", async () => {
   const again = await sessionFor(EMAIL);
   await guess();
   expect(await getActor(again)).toEqual(actor);
+});
+
+test("a failing database is logged without personal data", async () => {
+  const logged: unknown[] = [];
+  const spies = (["error", "warn", "log"] as const).map((method) =>
+    vi.spyOn(console, method).mockImplementation((...args) => void logged.push(...args)),
+  );
+  const { db: unreachable, pool } = createDb("postgresql://nobody:nothing@localhost:1/none");
+  const response = await signIn(EMAIL, PASSWORD, {}, createAuth(unreachable, env()));
+  await pool.end();
+  spies.forEach((spy) => spy.mockRestore());
+  expect(response.status).toBe(500);
+  expect(logged.length).toBeGreaterThan(0);
+  const text = logged.map((entry) => (entry instanceof Error ? entry.stack : JSON.stringify(entry))).join("\n");
+  expect(text).not.toContain(EMAIL);
+  expect(text).not.toContain(PASSWORD);
 });
