@@ -29,12 +29,14 @@ const PACKAGE_FILE = /\.(?:tgz|tar\.(?:gz|bz2|xz)|zip|whl|egg|jar|war|aar|pom|cr
 /** The short form of SSH addresses: "git@host:path" */
 const SHORT_SSH = /^(?:git\+)?[\w.-]+@([\w.-]+):(?!\/\/)/;
 /** The same with a scheme in front, as npm writes it: "git+ssh://git@host:path". A number is a port and not a path. */
-const SHORT_SSH_WITH_SCHEME = /^((?:git\+)?ssh:\/\/(?:[^@/]*@)?[\w.-]+):(?!\d+(?:\/|$))\/?/i;
+const SHORT_SSH_WITH_SCHEME = /^((?:[a-z]+\+)?ssh:\/\/(?:[^@/]*@)?[\w.-]+):(?!\d+(?:\/|$))\/?/i;
 
 /** Maven writes the kind of the repository in front: "scm:git:ssh://host/path" */
 const SCM_PREFIX = /^scm:[a-z]+:/i;
 /** Home pages never look like this, so the package comes from a repository with a login. */
-const SSH = /^(?:git\+)?ssh:\/\//i;
+const SSH = /^(?:[a-z]+\+)?ssh:\/\//i;
+/** Files, and other folders of the same project. */
+const LOCAL_SCHEME = /^(?:(?:[a-z]+\+)?file|link|portal|workspace):/i;
 /** File shares, drives and folders. */
 const LOCAL_PATH = /^(?:\\\\|\/|~\/|\.{1,2}[\\/]|[a-z]:[\\/])/i;
 
@@ -73,7 +75,7 @@ export function isPublicCode(address: string, publicMirrors: readonly string[]):
  * Only what is clearly inside a private network, a company's own repository, reached by SSH or a package file elsewhere counts.
  */
 export function isInternalPlace(type: string, stated: string, publicMirrors: readonly string[]): boolean {
-  if (/^file:/i.test(stated) || LOCAL_PATH.test(stated)) return true;
+  if (LOCAL_SCHEME.test(stated) || LOCAL_PATH.test(stated)) return true;
   const address = stated.replace(SCM_PREFIX, "").replace(SHORT_SSH, "ssh://$1/").replace(SHORT_SSH_WITH_SCHEME, "$1/");
   if (!address.includes("://")) return false;
   const place = placeOf(address);

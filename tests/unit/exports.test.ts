@@ -58,13 +58,32 @@ test("long card spans pages", async () => {
   expect(pageCount(await toPdf(dataOf(sampleVersion({ card }), TODAY)))).toBeGreaterThan(3);
 });
 
+/** In milliseconds. The clock would also count waiting for other programs. */
+async function computingTime(run: () => Promise<unknown>): Promise<number> {
+  const start = process.threadCpuUsage();
+  await run();
+  const { user, system } = process.threadCpuUsage(start);
+  return (user + system) / 1_000;
+}
+
 test("text without spaces, such as a pasted picture, does not block the server", async () => {
   // Hashes instead of one repeated part, because pdfkit remembers what it has measured before.
   const pasted = Array.from({ length: 400 }, (_, i) => sha256(String(i))).join("");
   const card = { ...FULL_CARD, evaluation: pasted };
-  const start = performance.now();
-  await toPdf(dataOf(sampleVersion({ card }), TODAY));
-  expect(performance.now() - start).toBeLessThan(3_000);
+  expect(await computingTime(() => toPdf(dataOf(sampleVersion({ card }), TODAY)))).toBeLessThan(3_000);
+}, 60_000);
+
+test.each([
+  ["no-break spaces", "Wort\u00a0"],
+  ["narrow no-break spaces", "Wort\u202f"],
+  ["wide spaces", "\u3000"],
+  ["marks without width", "\ufeff"],
+  ["tabs", "\t"],
+  ["spaces", " "],
+  ["wide gaps", `a${" ".repeat(79)}`],
+])("long text with only %s does not block the server", async (_name, part) => {
+  const card = { ...FULL_CARD, evaluation: part.repeat(15_000).slice(0, 15_000) };
+  expect(await computingTime(() => toPdf(dataOf(sampleVersion({ card }), TODAY)))).toBeLessThan(500);
 }, 60_000);
 
 const NOW = new Date(`${TODAY}T12:00:00Z`);

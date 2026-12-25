@@ -51,7 +51,13 @@ async function seed(owner: Actor, over: Seed): Promise<string> {
 }
 
 /** Checks are switched on, so that every row says something about vulnerabilities. */
-const OPTIONS = { isSwitchedOn: true, now: new Date() };
+const OPTIONS = {
+  isSwitchedOn: true,
+  // Read each time, because the clock can be moved after this file was loaded.
+  get now() {
+    return new Date();
+  },
+};
 const find = async (over: Partial<RegistryFilter>) => search(db, { ...defaultFilter, ...over }, TODAY, OPTIONS);
 const names = async (over: Partial<RegistryFilter>) => (await find(over)).rows.map((row) => row.name).sort();
 

@@ -7,6 +7,10 @@ export type StoredFinding = typeof findings.$inferSelect;
 /** A finding with its events, including those of findings that were joined into it. */
 export type FindingWithEvents = Readonly<{ row: StoredFinding; events: readonly FindingEvent[] }>;
 
+/** What a finding is about, as the history names it. */
+export const nameOf = (row: Pick<StoredFinding, "title" | "vulnerabilityId" | "componentName" | "componentVersion">): string =>
+  row.componentName === null ? row.title : `${row.vulnerabilityId} in ${row.componentName} ${row.componentVersion}`;
+
 export const factsFrom = (row: Omit<FindingFacts, "answersCountFrom"> & { answersCountFrom: Date | null }): FindingFacts => ({
   severity: row.severity,
   isExploited: row.isExploited,

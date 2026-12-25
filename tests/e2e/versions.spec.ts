@@ -222,6 +222,30 @@ test("an export after the session has ended leads to the login page", async ({ o
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
 });
 
+test("the history says which findings a check renamed or joined", async ({ openAs }) => {
+  const versionId = await seedVersion({ status: "approved" });
+  const { model } = await getVersion(ownerDb, versionId);
+  const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+  await ownerDb.transaction((tx) =>
+    record(tx, {
+      action: "check_vulnerabilities",
+      modelId: model.id,
+      versionId,
+      snapshot: {
+        serious: [],
+        joined: [{ findingId: first, about: "GHSA-1 in torch 1.0", others: [second], answersCountFrom: null }],
+        renamed: [{ findingId: first, from: "GHSA-1 in torch 1.0", to: "CVE-1 in torch 1.0" }],
+      },
+    }),
+  );
+  const page = await openAs("viewer");
+  await page.goto(`/versions/${versionId}/history`);
+  await page.getByText("1 finding", { exact: true }).click();
+  await expect(page.getByText("GHSA-1 in torch 1.0: one other finding is about the same vulnerability")).toBeVisible();
+  await expect(page.getByText("GHSA-1 in torch 1.0 is now called CVE-1 in torch 1.0")).toBeVisible();
+  await expectAccessible(page);
+});
+
 test("retired card warns", async ({ openAs }) => {
   const page = await openAs("viewer");
   await page.goto(`/versions/${await seedVersion({ status: "retired" })}`);

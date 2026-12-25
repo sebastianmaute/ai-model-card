@@ -45,7 +45,9 @@ export type AnchorResult = Readonly<{
 }>;
 
 type Position = Readonly<{ seq: number; hash: string }>;
-type Service = Readonly<{ method: AnchorMethod; provider: string; request: (hash: string) => Promise<Buffer> }>;
+/** `newestTime` is the latest time of all entries, which is not always that of the last one. */
+type Head = Position & Readonly<{ newestTime: Date }>;
+type Service = Readonly<{ method: AnchorMethod; provider: string; request: (head: Head) => Promise<Buffer> }>;
 type StoredAnchor = typeof historyAnchors.$inferSelect;
 
 /** Refuses a timestamp with an unexpected certificate or a wrong time. Stored ones cannot be replaced. */
@@ -66,6 +68,14 @@ export async function requestFromSigner(
   return proof;
 }
 
+/** Such a proof would be reported as wrong forever, because stored ones cannot be replaced. */
+function refuseFutureEntries({ newestTime }: Head): void {
+  if (!isTooEarly(new Date(), newestTime)) return;
+  throw new ProofError(
+    `Some history entries are dated later than now, so the clock was probably wrong. No timestamp is possible until ${newestTime.toISOString()}.`,
+  );
+}
+
 function servicesOf({ timestampUrl, timestampSigners = null, blockchain }: AnchorSettings): Service[] {
   return [
     ...(timestampUrl
@@ -73,7 +83,10 @@ function servicesOf({ timestampUrl, timestampSigners = null, blockchain }: Ancho
           {
             method: "rfc3161" as const,
             provider: new URL(timestampUrl).hostname,
-            request: (hash: string) => requestFromSigner(timestampUrl, hash, timestampSigners),
+            request: async (head: Head) => {
+              refuseFutureEntries(head);
+              return requestFromSigner(timestampUrl, head.hash, timestampSigners);
+            },
           },
         ]
       : []),
@@ -82,7 +95,7 @@ function servicesOf({ timestampUrl, timestampSigners = null, blockchain }: Ancho
           {
             method: "opentimestamps" as const,
             provider: OPENTIMESTAMPS,
-            request: (hash: string) => requestOts(hash, blockchain.calendars),
+            request: ({ hash }: Head) => requestOts(hash, blockchain.calendars),
           },
         ]
       : []),
@@ -97,7 +110,7 @@ async function store(db: Db, { seq, hash }: Position, service: Omit<Service, "re
   await db.insert(historyAnchors).values(values);
 }
 
-async function anchorWith(db: Db, head: Position, service: Service): Promise<AnchorResult> {
+async function anchorWith(db: Db, head: Head, service: Service): Promise<AnchorResult> {
   const { method, provider } = service;
   const result = { seq: head.seq, method, provider };
   const existing = await db
@@ -113,7 +126,7 @@ async function anchorWith(db: Db, head: Position, service: Service): Promise<Anc
     .limit(1);
   if (existing.length > 0) return { ...result, outcome: "current" };
   try {
-    await store(db, head, service, await service.request(head.hash));
+    await store(db, head, service, await service.request(head));
     return { ...result, outcome: "added" };
   } catch (error) {
     if (!(error instanceof ProofError)) throw error;
@@ -166,7 +179,8 @@ export async function anchorHead(db: Db, settings: AnchorSettings): Promise<Anch
     .orderBy(desc(historyEntries.seq))
     .limit(1);
   if (!head) return [];
-  const results = await Promise.all(services.map((service) => anchorWith(db, head, service)));
+  const [newest] = await db.select({ at: historyEntries.at }).from(historyEntries).orderBy(desc(historyEntries.at)).limit(1);
+  const results = await Promise.all(services.map((service) => anchorWith(db, { ...head, newestTime: newest.at }, service)));
   const completed = settings.blockchain ? await completePending(db, settings.blockchain) : [];
   return [...results, ...completed];
 }

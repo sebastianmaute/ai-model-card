@@ -1,13 +1,18 @@
 import { sql } from "drizzle-orm";
 import { expect, test } from "vitest";
+import { StaleEdit } from "@/domain/errors";
+import { saveComponents } from "@/services/components";
 import { listFindings } from "@/services/finding-queries";
 import { suggestionsFor, takeOver } from "@/services/finding-takeover";
 import { addFinding, answerFindings } from "@/services/findings";
+import { record } from "@/services/history";
+import { SETTINGS_LOCK } from "@/services/locks";
 import { createVersion, getVersion } from "@/services/registry";
+import { changeSettings, storedSettings } from "@/services/settings";
 import { changeOwnPassword, createUser, setPassword, updateUser } from "@/services/users";
-import { withdraw } from "@/services/workflow";
+import { submit, withdraw } from "@/services/workflow";
 import { makeListed, python, startOsv } from "./finding-helpers";
-import { db, makeDraft, makeUser, ownerPool, submitDraft } from "./helpers";
+import { db, makeAdmin, makeDraft, makeUser, ownerPool, submitDraft } from "./helpers";
 
 const HISTORY_LOCK = 4_207_001;
 const PASSWORD = "long enough password";
@@ -23,6 +28,58 @@ async function waitsForHistory(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
+
+/** Waits until another connection has to wait for any lock. */
+async function someoneWaits(): Promise<void> {
+  for (;;) {
+    const { rowCount } = await ownerPool.query(
+      "SELECT 1 FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE NOT granted AND datname = current_database()",
+    );
+    if (rowCount) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/** Starts an action after someone else changed the version, but before that is saved. */
+async function duringAnotherEdit(versionId: string, action: () => Promise<unknown>): Promise<unknown> {
+  let running: Promise<unknown> = Promise.resolve();
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`UPDATE model_versions SET revision = revision + 1 WHERE id = ${versionId}`);
+    running = action().catch((error: unknown) => error);
+    await someoneWaits();
+  });
+  return running;
+}
+
+test("someone who submits while another person edits sees that edit first", async () => {
+  const owner = await makeUser("model_owner");
+  const versionId = await makeDraft(owner);
+  const { revision } = await getVersion(db, versionId);
+  expect(await duringAnotherEdit(versionId, () => submit(db, owner, versionId, { expectedRevision: revision }))).toBeInstanceOf(StaleEdit);
+});
+
+test("someone who saves components while another person edits sees that edit first", async () => {
+  const owner = await makeUser("model_owner");
+  const versionId = await makeDraft(owner);
+  const { revision } = await getVersion(db, versionId);
+  const edit = { components: [python("torch")], file: null, expectedRevision: revision };
+  expect(await duringAnotherEdit(versionId, () => saveComponents(db, owner, versionId, edit))).toBeInstanceOf(StaleEdit);
+});
+
+test("a change of the settings starts with the result of one that is just being saved", async () => {
+  const admin = await makeAdmin();
+  const url = "https://time.example.test";
+  let running: Promise<unknown> = Promise.resolve();
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${SETTINGS_LOCK})`);
+    const settings = { ...(await storedSettings(tx)), timestampUrl: url };
+    await record(tx, { action: "change_settings", actorId: admin.id, snapshot: { settings } });
+    running = changeSettings(db, admin, (current) => ({ ...current, certificates: ["PEM"] }));
+    await someoneWaits();
+  });
+  await running;
+  expect(await storedSettings(db)).toMatchObject({ timestampUrl: url, certificates: ["PEM"] });
+});
 
 /**
  * Stops an action while it waits to write history, and then does what every other writer does

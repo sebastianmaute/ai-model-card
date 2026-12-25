@@ -4,7 +4,7 @@ import { findings, type CheckSnapshot } from "@/db/schema";
 import { canonicalJson } from "@/domain/chain";
 import { isGettingWorse, isSerious, mergedCountFrom } from "@/domain/vulnerabilities/finding";
 import type { Advisory } from "@/sources/source";
-import { factsFrom, readFindings, storedStateOf, type FindingWithEvents, type StoredFinding } from "./finding-rows";
+import { factsFrom, nameOf, readFindings, storedStateOf, type FindingWithEvents, type StoredFinding } from "./finding-rows";
 
 /** PostgreSQL allows 65,535 values per statement. */
 const ROWS_PER_INSERT = 1_000;
@@ -18,6 +18,10 @@ export type CheckedComponent = Readonly<{
 
 type NewFinding = Omit<StoredFinding, "id">;
 type SeriousFinding = CheckSnapshot["serious"][number];
+type Renamed = NonNullable<CheckSnapshot["renamed"]>[number];
+type Joined = NonNullable<CheckSnapshot["joined"]>[number];
+/** What the history has to say about a check. The integrity check compares the findings with it. */
+export type Changes = Readonly<{ serious: readonly SeriousFinding[]; renamed: readonly Renamed[]; joined: readonly Joined[] }>;
 
 const namesOf = ({ id, aliases }: Advisory): readonly string[] => [id, ...aliases];
 
@@ -65,9 +69,13 @@ const textual = (row: StoredFinding) => ({
 });
 
 /** Joins findings about the same vulnerability. The oldest one stays and gets the events of all. */
-async function join(tx: Tx, group: readonly FindingWithEvents[], now: Date): Promise<FindingWithEvents> {
+async function join(
+  tx: Tx,
+  group: readonly FindingWithEvents[],
+  now: Date,
+): Promise<FindingWithEvents & Readonly<{ joined: readonly Joined[] }>> {
   const [oldest, ...others] = group;
-  if (others.length === 0) return oldest;
+  if (others.length === 0) return { ...oldest, joined: [] };
   const ids = others.map(({ row }) => row.id);
   await tx.update(findings).set({ mergedInto: oldest.row.id }).where(inArray(findings.id, ids));
   // Findings that were joined into one of these before.
@@ -83,6 +91,7 @@ async function join(tx: Tx, group: readonly FindingWithEvents[], now: Date): Pro
   return {
     row: { ...oldest.row, answersCountFrom: countFrom === null ? null : new Date(countFrom) },
     events: group.flatMap(({ events }) => events),
+    joined: [{ findingId: oldest.row.id, about: nameOf(oldest.row), others: ids, answersCountFrom: countFrom }],
   };
 }
 
@@ -92,21 +101,25 @@ async function syncComponent(
   stored: readonly FindingWithEvents[],
   { advisories, ...component }: CheckedComponent,
   now: Date,
-): Promise<{ created: Advisory[]; serious: SeriousFinding[] }> {
+): Promise<Changes & { created: Advisory[] }> {
   const groups = Map.groupBy(stored, ({ row }) => advisoryFor(row, advisories));
   const serious: SeriousFinding[] = [];
+  const renamed: Renamed[] = [];
+  const joined: Joined[] = [];
   for (const { row, events } of groups.get(undefined) ?? []) {
     const gone = { ...row, isReported: false };
     await update(tx, row, { ...gone, ...storedStateOf(gone, events) });
   }
   for (const [advisory, group] of groups) {
     if (!advisory) continue;
-    const { row, events } = await join(tx, group, now);
+    const { row, events, joined: added } = await join(tx, group, now);
+    joined.push(...added);
     const next = { ...row, ...contentOf(advisory), componentName: component.name };
     await update(tx, row, { ...next, ...storedStateOf(next, events) });
+    if (nameOf(row) !== nameOf(next)) renamed.push({ findingId: row.id, from: nameOf(row), to: nameOf(next) });
     if (isGettingWorse(factsFrom(row), factsFrom(next))) serious.push({ findingId: row.id, ...describe(next) });
   }
-  return { created: advisories.filter((advisory) => !groups.has(advisory)), serious };
+  return { created: advisories.filter((advisory) => !groups.has(advisory)), serious, renamed, joined };
 }
 
 async function insert(tx: Tx, rows: readonly NewFinding[]): Promise<SeriousFinding[]> {
@@ -118,20 +131,24 @@ async function insert(tx: Tx, rows: readonly NewFinding[]): Promise<SeriousFindi
   return serious;
 }
 
-/** Saves what the source says about some components of a version. Returns the serious findings that are new or got worse. */
+/** Saves what the source says about some components of a version. Serious findings are returned if they are new or got worse. */
 export async function syncFindings(
   tx: Tx,
   versionId: string,
   source: string,
   components: readonly CheckedComponent[],
   now: Date,
-): Promise<SeriousFinding[]> {
+): Promise<Changes> {
   const known = Map.groupBy(await readFindings(tx, versionId, false), ({ row }) => row.componentKey);
   const created: NewFinding[] = [];
   const serious: SeriousFinding[] = [];
+  const renamed: Renamed[] = [];
+  const joined: Joined[] = [];
   for (const component of components) {
     const result = await syncComponent(tx, known.get(component.key) ?? [], component, now);
     serious.push(...result.serious);
+    renamed.push(...result.renamed);
+    joined.push(...result.joined);
     created.push(
       ...result.created.map((advisory) => {
         const row = {
@@ -152,5 +169,5 @@ export async function syncFindings(
       }),
     );
   }
-  return [...serious, ...(await insert(tx, created))];
+  return { serious: [...serious, ...(await insert(tx, created))], renamed, joined };
 }

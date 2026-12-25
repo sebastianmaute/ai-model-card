@@ -2,6 +2,7 @@ import { canonicalJson } from "../chain";
 import { hasInvisible } from "../plain-text";
 import type { Component, SkipReason } from "./component";
 import { ECOSYSTEMS, type EcosystemType } from "./ecosystems";
+import { isPossibleName } from "./package-names";
 
 /** Everything that a source is told about a package. */
 export type Lookup = Readonly<{ ecosystem: string; name: string; version: string }>;
@@ -46,6 +47,7 @@ export function lookupOf(
   if (isInternal || isPrivate) return { skipped: "internal" };
   // Nobody would see why a source finds nothing about such a name. Lists from before this was refused can have one.
   if (type === "" || hasInvisible(name) || hasInvisible(sourceName ?? "")) return { skipped: "address" };
+  if (!isPossibleName(type, sourceName ?? name)) return { skipped: "address" };
   if (type === "deb" || type === "apk") {
     if (sourceName === null || sourceVersion === null) return { skipped: "source_package" };
     const ecosystem = linuxEcosystem(type, release);

@@ -192,6 +192,24 @@ test("a proof that is older than what it proves is found", async () => {
   ]);
 });
 
+test("no timestamp is stored while entries are dated later than it, because it could never be replaced", async () => {
+  const server = await startTimestampServer();
+  const settings = { ...OFF, timestampUrl: server.url };
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60 * 60_000 });
+  try {
+    await addHistory();
+  } finally {
+    vi.useRealTimers();
+  }
+  // The newest entry is right, but the proof would also cover the ones before.
+  await addHistory();
+  expect(await anchorHead(db, settings)).toMatchObject([
+    { outcome: "failed", reason: expect.stringContaining("dated later than now") },
+  ]);
+  expect(await db.select().from(historyAnchors)).toEqual([]);
+  expect((await verifyHistory(db)).problems).toEqual([]);
+});
+
 test("saved output of the commands finds removed entries and proofs", async () => {
   // The command is a program of its own, so it always has the real time.
   vi.useRealTimers();

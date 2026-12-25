@@ -18,11 +18,12 @@ export async function generateMetadata({ params }: PageProps<"/versions/[id]/his
   return { title: await versionTitle((await params).id, (name) => `History of ${name}`) };
 }
 
-function FoundVulnerabilities({ serious }: CheckSnapshot) {
+function FoundVulnerabilities({ serious, renamed = [], joined = [] }: CheckSnapshot) {
+  const count = new Set([...serious, ...renamed, ...joined].map(({ findingId }) => findingId)).size;
   return (
     <details>
       <summary className="cursor-pointer text-sm text-primary">
-        {serious.length} {serious.length === 1 ? "finding" : "findings"}
+        {count} {count === 1 ? "finding" : "findings"}
       </summary>
       <ul className="mt-2 flex flex-col gap-1 rounded-md bg-muted p-3 text-sm wrap-anywhere">
         {serious.map(({ findingId, vulnerabilityId, component, severity, isExploited, isMalicious }) => (
@@ -30,6 +31,16 @@ function FoundVulnerabilities({ serious }: CheckSnapshot) {
             {vulnerabilityId} in {component}: severity {SEVERITY_LABELS[severity]}
             {isExploited && ", exploited"}
             {isMalicious && ", malicious"}
+          </li>
+        ))}
+        {joined.map(({ findingId, about, others }) => (
+          <li key={`joined ${findingId}`}>
+            {about}: {others.length === 1 ? "one other finding is" : `${others.length} other findings are`} about the same vulnerability
+          </li>
+        ))}
+        {renamed.map(({ findingId, from, to }) => (
+          <li key={`renamed ${findingId}`}>
+            {from} is now called {to}
           </li>
         ))}
       </ul>
@@ -108,7 +119,7 @@ function CardAtThisPoint({ snapshot }: { snapshot: CardSnapshot }) {
 }
 
 function Snapshot({ snapshot }: { snapshot: EntrySnapshot }) {
-  if ("serious" in snapshot) return <FoundVulnerabilities serious={snapshot.serious} />;
+  if ("serious" in snapshot) return <FoundVulnerabilities {...snapshot} />;
   if ("events" in snapshot) return <Answers events={snapshot.events} />;
   if ("added" in snapshot) return <AddedFindings added={snapshot.added} />;
   if ("componentFile" in snapshot) return <UploadedFile componentFile={snapshot.componentFile} />;

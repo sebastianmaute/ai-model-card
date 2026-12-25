@@ -18,16 +18,16 @@ const linux = (type: string, release: string | null, over: Partial<Component> = 
 test.each([
   ["pypi", "PyPI"],
   ["npm", "npm"],
-  ["maven", "Maven"],
+  ["maven", "Maven", "org.x:lib"],
   ["golang", "Go"],
   ["cargo", "crates.io"],
   ["nuget", "NuGet"],
   ["gem", "RubyGems"],
-  ["composer", "Packagist"],
+  ["composer", "Packagist", "vendor/lib"],
   ["pub", "Pub"],
   ["hex", "Hex"],
-])("%s is looked up as %s", (type, ecosystem) => {
-  expect(lookupOf(component({ type }), [])).toEqual({ lookup: { ecosystem, name: "torch", version: "2.5.0" } });
+])("%s is looked up as %s", (type, ecosystem, name = "torch") => {
+  expect(lookupOf(component({ type, name }), [])).toEqual({ lookup: { ecosystem, name, version: "2.5.0" } });
 });
 
 test.each([

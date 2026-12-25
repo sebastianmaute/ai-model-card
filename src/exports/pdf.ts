@@ -10,9 +10,13 @@ const FONT = join(process.cwd(), "assets", "DejaVuSans.ttf");
 
 /**
  * pdfkit takes minutes to wrap very long text without spaces, such as a pasted picture, and blocks
- * the server meanwhile. An invisible space lets it break such text.
+ * the server meanwhile, or uses up its memory. An invisible space lets it break such text.
+ * Not `\S`, because pdfkit does not break lines at no-break and other special spaces either.
  */
-const LONG_RUN = /\S{80}(?=\S)/gu;
+const LONG_RUN = /[^ \n]{80}(?=[^ \n])/gu;
+/** Long gaps are slow too. Nobody misses the rest of a gap that is wider than most of a line. */
+const LONG_GAP = / {80,}/g;
+const GAP = " ".repeat(80);
 const INVISIBLE_SPACE = "\u200b";
 
 /** pdfkit has no tab stops, and would draw a box for a carriage return. */
@@ -21,6 +25,7 @@ const printable = (text: string): string =>
     .replaceAll("\r\n", "\n")
     .replaceAll("\r", "\n")
     .replaceAll("\t", "    ")
+    .replaceAll(LONG_GAP, GAP)
     .replaceAll(LONG_RUN, `$&${INVISIBLE_SPACE}`);
 
 /** Prints the card text as written, without interpreting Markdown. */

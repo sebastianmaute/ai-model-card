@@ -1,6 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { Markdown } from "@/components/markdown";
+
+/** The app stops formatting after some time on the clock, which also counts waiting for other programs. */
+const patience = vi.hoisted(() => ({ factor: 1 }));
+vi.mock("@/lib/time-limit", async (original) => {
+  const { withinTime } = await original<typeof import("@/lib/time-limit")>();
+  return { withinTime: <T,>(milliseconds: number, run: () => T) => withinTime(milliseconds * patience.factor, run) };
+});
 
 const render = (text: string) => renderToStaticMarkup(<Markdown text={text} />);
 
@@ -87,7 +94,18 @@ test("long but ordinary text is formatted", () => {
   const paragraphs = "This is **bold** and [a](https://x.test) text with `code`.\n\n".repeat(1_500);
   const table = `| a | b |\n|---|---|\n${"| **1** | [x](https://x.test) |\n".repeat(500)}`;
   const headings = "Title\n=====\nText\n\n".repeat(500);
-  for (const text of [paragraphs, table, headings, nested(10)]) expect(render(text)).not.toContain("too complex to format");
+  patience.factor = 20;
+  try {
+    for (const text of [paragraphs, table, headings, nested(10)]) {
+      const start = process.threadCpuUsage();
+      expect(render(text)).not.toContain("too complex to format");
+      const { user, system } = process.threadCpuUsage(start);
+      // The limit of the app, in computing time.
+      expect((user + system) / 1_000).toBeLessThan(1_000);
+    }
+  } finally {
+    patience.factor = 1;
+  }
 });
 
 test("a text that took too long is not tried again at once", () => {

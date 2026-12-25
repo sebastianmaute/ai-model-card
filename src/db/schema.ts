@@ -65,6 +65,10 @@ export type CheckSnapshot = Readonly<{
     /** Only if it is, so that older snapshots stay the same. */
     isMalicious?: true;
   }>[];
+  /** Only if there are any. Findings that the source now calls differently, such as "GHSA-1 in torch 1.0". */
+  renamed?: readonly Readonly<{ findingId: string; from: string; to: string }>[];
+  /** Only if there are any. The others turned out to be the same vulnerability as this one. */
+  joined?: readonly Readonly<{ findingId: string; about: string; others: readonly string[]; answersCountFrom: string | null }>[];
 }>;
 /** Answers to findings, or decisions about them, exactly as they are stored. */
 export type AnswerSnapshot = Readonly<{ events: readonly (FindingEvent & Readonly<{ about: string }>)[] }>;

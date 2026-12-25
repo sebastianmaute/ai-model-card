@@ -5,16 +5,13 @@ import { findingEvents, findings, modelVersions, type AddedFinding, type History
 import { InvalidTransition, PermissionDenied } from "@/domain/errors";
 import type { Actor, VersionFacts } from "@/domain/lifecycle";
 import { isOpenForAnswers, type FindingEvent } from "@/domain/vulnerabilities/finding";
-import { storedStateOf, type FindingWithEvents, type StoredFinding } from "./finding-rows";
+import { nameOf, storedStateOf, type FindingWithEvents } from "./finding-rows";
 import { record, type NewHistoryEntry } from "./history";
 import { parseId } from "./input";
 import { factsOf, getVersion, type VersionDetail } from "./registry";
 
 /** The version that findings are changed for. */
 type Target = Readonly<{ versionId: string; modelId: string }>;
-
-const nameOf = (row: StoredFinding): string =>
-  row.componentName === null ? row.title : `${row.vulnerabilityId} in ${row.componentName} ${row.componentVersion}`;
 
 /**
  * Locks the version, so that a check and other answers wait until this is saved.

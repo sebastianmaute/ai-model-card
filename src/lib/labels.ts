@@ -27,7 +27,7 @@ export const ORIGIN_LABELS: Readonly<Record<Origin, string>> = {
 };
 
 export const SKIP_LABELS: Readonly<Record<SkipReason, string>> = {
-  address: "no usable package address",
+  address: "no usable package address or name",
   type: "this kind of package is not covered",
   version: "no exact version",
   source_package: "source package unknown",
@@ -67,7 +67,7 @@ export const HISTORY_LABELS: Readonly<Record<HistoryAction, string>> = {
   reopen: "Reopened",
   retire: "Retired",
   export_evidence: "Evidence package downloaded",
-  check_vulnerabilities: "New or changed serious vulnerabilities found",
+  check_vulnerabilities: "Check found new or changed vulnerabilities",
   answer_findings: "Findings answered",
   confirm_answers: "Answers confirmed",
   refuse_answers: "Answers refused",

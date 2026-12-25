@@ -4,6 +4,8 @@ import { isOpenForAnswers, type FindingStatus } from "./finding";
 // Also used in the browser, so this file must not import anything that needs Node.js.
 
 const MAX_CHECK_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+/** The clocks of two computers differ a little. A check further in the future has a wrong time, so nobody knows its age. */
+const CLOCK_TOLERANCE_MS = 10 * 60 * 1000;
 
 export type FindingTally = Readonly<{
   /** Serious findings without a valid answer. */
@@ -60,7 +62,8 @@ function coverageOf({ status, isSwitchedOn, components, checkedAt, now }: Summar
   if (components.count === 0) return "no_list";
   if (!isSwitchedOn) return "off";
   if (checkedAt === null) return "never";
-  if (now.getTime() - checkedAt.getTime() > MAX_CHECK_AGE_MS) return "outdated";
+  const age = now.getTime() - checkedAt.getTime();
+  if (age > MAX_CHECK_AGE_MS || age < -CLOCK_TOLERANCE_MS) return "outdated";
   return components.skipped + components.unchecked > 0 ? "partial" : "complete";
 }
 
