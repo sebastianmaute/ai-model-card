@@ -150,6 +150,8 @@ export function withEntry(before: Recorded = NOTHING, { action, actorId, snapsho
       contradicted: withContradicted(before.contradicted, [
         ...contradictions(before.names, names),
         ...contradictions(before.componentKeys, keys),
+        // Nobody can answer a finding that became part of another one, unless someone separates them first.
+        ...names.map(([id]) => id).filter((id) => before.joinedInto.has(id)),
       ]),
     };
   }

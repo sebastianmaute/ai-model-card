@@ -27,15 +27,28 @@ function linuxEcosystem(type: string, release: string | null): string | null {
   return null;
 }
 
-const escaped = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Without a regular expression, because one with several stars can take minutes for a hostile name. */
+function fits(text: string, pattern: string): boolean {
+  const [first, ...others] = pattern.split(/\*+/);
+  const last = others.pop();
+  if (last === undefined) return text === first;
+  const end = text.length - last.length;
+  if (end < first.length || !text.startsWith(first) || !text.endsWith(last)) return false;
+  let position = first.length;
+  for (const part of others) {
+    const found = text.indexOf(part, position);
+    if (found === -1) return false;
+    position = found + part.length;
+  }
+  return position <= end;
+}
 
 function matches(name: string, pattern: string, type: string): boolean {
   // PyPI treats "a_b", "a.b" and "a-b" as the same package. An accent can be part of a letter or a sign of its own.
   // Small letters first, and then capitals, because only this makes "ß", "ẞ" and "ss" the same.
   const same = (text: string) =>
     (type === "pypi" ? text.replaceAll(/[-_.]+/g, "-") : text).normalize("NFC").toLowerCase().toUpperCase().normalize("NFC");
-  const parts = same(pattern).split(/\*+/).map(escaped);
-  return new RegExp(`^${parts.join(".*")}$`).test(same(name));
+  return fits(same(name), same(pattern));
 }
 
 /** What to ask a source about a component, or why it cannot be asked. */

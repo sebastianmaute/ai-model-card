@@ -6,7 +6,7 @@ import { addFinding, answerFindings } from "@/services/findings";
 import { record } from "@/services/history";
 import { verifyHistory } from "@/services/integrity";
 import { getVersion } from "@/services/registry";
-import { checksOf, findingsOf, makeListed, python, startOsv, statusesOf } from "./finding-helpers";
+import { checksOf, findingsOf, makeListed, python, rated, startOsv, statusesOf } from "./finding-helpers";
 import { db } from "./helpers";
 
 const later = (minutes: number) => new Date(Date.now() + minutes * 60_000);
@@ -202,4 +202,26 @@ test("an answer given while a finding added by hand had another title is found",
   await answerFindings(db, owner, versionId, { findingIds: [id], answer: "not_affected", reason: "Test" });
   await tamper("UPDATE findings SET title = 'Leaks prompts'");
   expect(await problems()).toEqual([`Version ${versionId} does not match its history: what findings are about.`]);
+});
+
+test("an answer to a joined finding that was separated for a moment is found", async () => {
+  const { owner, versionId } = await makeListed(python("torch"));
+  const osv = await startOsv({ torch: ["CVE-1", "GHSA-1"] }, { advisories: rated("medium", "GHSA-1") });
+  await osv.check();
+  const [serious, minor] = await findingsOf(versionId);
+  // The oldest one stays.
+  await tamper(`UPDATE findings SET first_seen_at = first_seen_at - interval '1 day' WHERE id = '${serious.id}'`);
+  osv.data.advisories = { "GHSA-1": { aliases: ["CVE-1"] } };
+  await osv.check(later(1));
+  expect((await findingsOf(versionId)).map(({ id }) => id)).toEqual([serious.id]);
+  expect(await problems()).toEqual([]);
+  // The history never named the less serious one. Only its joining shows that nobody can answer it any more.
+  await tamper(`UPDATE findings SET merged_into = NULL, vulnerability_id = 'CVE-HARMLESS' WHERE id = '${minor.id}'`);
+  await answerFindings(db, owner, versionId, { findingIds: [minor.id], answer: "affected", reason: "Test" });
+  await tamper(`UPDATE findings SET merged_into = '${serious.id}' WHERE id = '${minor.id}'`);
+  await tamper(`UPDATE findings SET status = 'affected', has_changed = true WHERE id = '${serious.id}'`);
+  const expected = [`Version ${versionId} does not match its history: what findings are about.`];
+  expect(await problems()).toEqual(expected);
+  await osv.check(later(2));
+  expect(await problems()).toEqual(expected);
 });

@@ -66,6 +66,19 @@ describe("skipped", () => {
 });
 
 describe("private packages", () => {
+  test("several stars match in order, and quickly even for hostile names", () => {
+    const isPrivateNpm = (name: string, pattern: string) => "skipped" in lookupOf(component({ type: "npm", name }), [pattern]);
+    expect(isPrivateNpm("our-secret-ui-kit", "our-*-ui-*")).toBe(true);
+    expect(isPrivateNpm("our-ui", "our-*-ui")).toBe(false);
+    expect(isPrivateNpm("aba", "ab*ba")).toBe(false);
+    expect(isPrivateNpm("a-c-b", "*b*c*")).toBe(false);
+    expect(isPrivateNpm("abcb", "*b")).toBe(true);
+    expect(isPrivateNpm("anything", "**")).toBe(true);
+    const start = performance.now();
+    expect(isPrivateNpm("a".repeat(300), "*a*a*a*b")).toBe(false);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   const isPrivate = (one: Partial<Component>, ...patterns: string[]) => "skipped" in lookupOf(component(one), patterns);
 
   test("patterns", () => {
