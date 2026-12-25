@@ -67,7 +67,7 @@ A backup brings back **everything** as it was: also old passwords, roles, settin
    ```
 
 3. Get the version of the app that belongs to the backup, and choose the right `.env` and signing key:
-   - **On the same server,** keep the present ones. The saved ones could contain a password or key that was replaced for safety, or lack names of private packages, which would then be sent to OSV.
+   - **On the same server,** keep the present ones. The saved ones could contain a password or key that was replaced for safety, or lack names of private packages, which would then be sent to OSV. If an update failed before, remove `DATABASE_OWNER_URL` from it.
    - **On a new server, or if they are lost,** use the saved ones. Then think about what has changed since the backup, above all `VULNERABILITY_PRIVATE_PACKAGES`, passwords and the signing key.
 4. Create an empty database, and fill it from the backup. The first command asks for a password for each account. For `modelcard_app`, enter the one from `DATABASE_URL` in `.env` (with the real characters in place of percent codes such as `%40`). For `modelcard_owner`, you can choose a new one. The last command removes a right that only the tests need.
 
@@ -93,24 +93,33 @@ A backup brings back **everything** as it was: also old passwords, roles, settin
 
    Entries from after the backup are missing. Note the number of entries that the last command prints.
 
-7. Find out what was undone. If you still have the database from before, this lists every change since the backup. Put the number from step 6 in place of `123`:
+7. Find out what was undone. If you still have the database from before, this lists every change since the backup, with the new role, state, settings, findings and answers under `details`. Put the number from step 6 in place of `123`:
 
    ```
-   psql -U postgres -d modelcard_old -c "SELECT h.at, h.action, a.email AS changed_by, s.email AS account, m.name, v.label FROM history_entries h LEFT JOIN users a ON a.id = h.actor_id LEFT JOIN users s ON s.id = h.subject_user_id LEFT JOIN models m ON m.id = h.model_id LEFT JOIN model_versions v ON v.id = h.version_id WHERE h.seq > 123 ORDER BY h.seq"
+   psql -U postgres -d modelcard_old -x -v since=123 -f scripts/changes-since.sql
    ```
 
    If you do not have it, ask those responsible what has changed. Give everyone a new password, because nobody knows which ones were changed for safety.
 
-8. Start the app with `pnpm start`, but let only admins and approvers in at first, for example with `allow` and `deny` in nginx. Then repeat what matters for safety:
+8. Start the app with `pnpm start`, but let only admins, approvers and the owners who have to repeat answers in at first, for example with `allow` and `deny` in nginx. Then repeat what matters for safety:
 
    | Action in the list | What to do |
    |---|---|
-   | `update_user` | Deactivate the person again, or correct the role |
+   | `create_user` | Add the person again. If no admin can sign in, run `pnpm create-admin` first |
+   | `update_user` | Set the role again, and deactivate the person if `isActive` is `false`. The last row for each person counts |
    | `change_password`, `reset_password` | Set a new password. The old one works again |
    | `retire` | Retire the version again |
-   | `change_settings` | Correct the timestamp service, trusted certificates and signing certificate on the **Settings** page |
+   | `add_finding` | Add the finding again. An approver can do this. Until then, the version **looks safer than it is** |
+   | `answer_findings`, `confirm_answers` | Have the owner give the last answer again, and an approver confirm it. Until then, an older answer counts. If this has to wait and the answer was "affected", retire the version |
+   | `change_settings` | Correct the timestamp service, trusted certificates and signing certificate on the **Settings** page. The last row counts |
 
-   Tell the owners which other work is lost. Then open the app for everyone, and switch the daily commands on again.
+   Run `pnpm check-vulnerabilities` once, tell the owners which other work is lost, and open the app for everyone. Then switch the daily commands on again.
+
+9. When everything has worked for a while, delete the database from before. It contains personal data, and the next restore needs its name. **This cannot be undone,** so first save it with `pg_dump` in a protected place if you may still need its history as evidence:
+
+   ```
+   psql -U postgres -c "DROP DATABASE modelcard_old"
+   ```
 
 ## Accounts
 

@@ -51,6 +51,7 @@ What leaves the app as a file, and what proves that the history is genuine. [Evi
 | `create-signing-key.ts` | `pnpm create-signing-key` |
 | `prompt.ts` | Questions in the terminal |
 | `setup-db.sql` | Creates the database and its two accounts, once |
+| `changes-since.sql` | Lists what was changed after a certain history entry, for restoring a backup |
 | `trust-text.ts` | Says which timestamp certificates are trusted |
 | `verify-history.ts` | `pnpm verify-history` |
 
