@@ -50,3 +50,7 @@ next-env.d.ts
 /test-results/
 /playwright-report/
 /tests/e2e/.auth/
+
+# Backups and lists of changes, which contain personal data
+*.dump
+/changes.txt
