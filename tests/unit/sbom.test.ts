@@ -6,6 +6,7 @@ import { previewOf } from "@/sbom/preview";
 import { componentByHand } from "@/sbom/by-hand";
 import { addressOf } from "@/sbom/package-url";
 import { readSbom } from "@/sbom/read";
+import { withinLimit } from "../speed";
 
 const sample = (name: string): Uint8Array => readFileSync(`tests/samples/sbom/${name}.json`);
 const bytesOf = (value: unknown): Uint8Array => Buffer.from(typeof value === "string" ? value : JSON.stringify(value));
@@ -289,7 +290,7 @@ describe("hostile files", () => {
     const bytes = bytesOf(value);
     const start = performance.now();
     const result = readSbom(bytes, []);
-    expect(performance.now() - start).toBeLessThan(2_000);
+    expect(performance.now() - start).toBeLessThan(withinLimit(2_000));
     return result;
   };
 

@@ -12,10 +12,13 @@ const baseURL = `http://localhost:${PORT}`;
 
 // Git ignores this folder. The key is only for tests.
 const keyFile = resolve("tests/e2e/.auth/evidence-key.pem");
-if (!existsSync(keyFile)) {
-  mkdirSync("tests/e2e/.auth", { recursive: true });
+mkdirSync("tests/e2e/.auth", { recursive: true });
+try {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  writeFileSync(keyFile, privateKey.export({ type: "pkcs8", format: "pem" }));
+  writeFileSync(keyFile, privateKey.export({ type: "pkcs8", format: "pem" }), { flag: "wx", mode: 0o600 });
+} catch (error) {
+  // An earlier run or another worker has already created it.
+  if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 }
 
 // Runs the vulnerability check, which changes the versions of all tests.
