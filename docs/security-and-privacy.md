@@ -19,7 +19,7 @@ Each of them also sees the address of your server. Names of models, people and y
 
 Pages load nothing from other servers: no fonts, no analytics, no pictures. The usage reports of Next.js and Better Auth are switched off.
 
-Installing and updating is different: `pnpm install` downloads packages from the npm registry, and `pnpm audit` sends it the names and versions of the packages that the app itself is made of.
+Installing and updating is different: `pnpm install` downloads packages from the npm registry, and `pnpm audit` sends it the names and versions of the packages that the app itself is made of. During development, `pnpm dev` also asks the registry for the newest version of Next.js.
 
 ## Personal data
 

@@ -135,7 +135,7 @@ A [DSSE](https://github.com/secure-systems-lab/dsse) envelope with an [in-toto](
 | `predicate.entries` | The complete entries of this version |
 | `predicate.proofs` | `.tsr` and `.ots` files as Base64 |
 
-**Canonical JSON** has sorted keys and no spaces. Fields that are not set are left out, and `null` stays. All hashes are SHA-256 of UTF-8 text, written as 64 hexadecimal characters.
+**Canonical JSON** has sorted keys and no spaces. Fields that are not set are left out, and `null` stays. Letters such as "ü" stay as they are, exactly as `JSON.stringify` writes them. In Python, use `ensure_ascii=False`. All hashes are SHA-256 of UTF-8 text, written as 64 hexadecimal characters.
 
 | Hash | Of what |
 |---|---|
@@ -145,7 +145,7 @@ A [DSSE](https://github.com/secure-systems-lab/dsse) envelope with an [in-toto](
 
 To calculate the chain:
 
-1. Content hash: the entry as canonical JSON.
+1. Content hash: `content` of the entry as canonical JSON, without `seq`.
 2. Link hash: The previous link hash followed by the content hash, as one text. The first entry continues 64 zeros.
 3. Outside proofs are about the 64 characters of a link hash as text.
 

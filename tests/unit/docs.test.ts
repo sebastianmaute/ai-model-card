@@ -66,10 +66,10 @@ test("the reference explains every setting, and no others", () => {
 
 test("the documents only name commands that exist, and the tables leave none out", () => {
   const { scripts } = JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> };
-  const builtIn = ["install", "exec", "audit", "run", "vitest"];
+  const builtIn = ["install", "exec", "audit", "vitest"];
   // Also in blocks of code, where most commands are.
   const text = DOCUMENTS.map((file) => readFileSync(file, "utf8")).join("\n");
-  const named = unique([...text.matchAll(/\bpnpm ([a-z][a-z0-9:-]*)/g)].map(([, name]) => name));
+  const named = unique([...text.matchAll(/\bpnpm (?:run )?([a-z][a-z0-9:-]*)/g)].map(([, name]) => name));
   expect(named.filter((name) => !builtIn.includes(name) && !Object.hasOwn(scripts, name))).toEqual([]);
   const tables = ["docs/reference.md", "CONTRIBUTING.md"].map((file) => readFileSync(file, "utf8")).join("\n");
   const cells = [...tables.matchAll(/^\| (`pnpm [^|]+) \|/gm)].map(([, cell]) => cell).join(" ");

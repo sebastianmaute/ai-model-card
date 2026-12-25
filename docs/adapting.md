@@ -85,9 +85,12 @@ Easier than a new section, because details are optional.
 3. Change `snapshotOf` so that the field is **missing while it is empty**. It copies all details with `...version.details`, so without this step the empty field gets into every snapshot, and all earlier approvals are reported as changed. Take it out first, and add it back only with a value:
 
    ```ts
+   // src/db/schema.ts, in CardSnapshot: Omit<Details, "newDetail"> & { newDetail?: string } in place of Details
    const { newDetail, ...details } = version.details;
    return { ...version.card, ...details, ...(newDetail ? { newDetail } : {}), /* the rest as before */ };
    ```
+
+   If TypeScript complains, never repair it with `newDetail ?? ""`: this puts the empty field back.
 
 4. Add it to `src/lib/detail-rows.ts` and `src/components/details-fields.tsx`, and to the exports.
 5. Test that an entry from before the change still passes `pnpm verify-history`.

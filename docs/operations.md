@@ -31,7 +31,7 @@ pnpm start
 | `pnpm anchor-history` | Outside proofs only cover entries up to the last run. See [Evidence](evidence.md#outside-proofs-optional) |
 | `pnpm check-vulnerabilities` | After three days without a complete check, pages say "Check out of date". See [Vulnerabilities](vulnerabilities.md) |
 
-Run them in this order, from the project folder, with an account that can read `.env`. Neither runs by itself. Both exit with 1 if something failed or the history has problems. **Make sure that someone hears about it**, because nobody looks into a log file every day. `check-vulnerabilities` exits with 0 even if OSV refused single packages: it names them, and they count as not checked.
+Run them in this order, from the project folder, with an account that can read `.env`. Neither runs by itself. Both exit with 1 if something failed. `anchor-history` also does so if the history has problems. **Make sure that someone hears about it**, because nobody looks into a log file every day. `check-vulnerabilities` exits with 0 even if OSV refused single packages: it names them, and they count as not checked.
 
 **Windows Task Scheduler:** create one task for each command, with the project folder in **Start in**:
 
@@ -64,15 +64,36 @@ Keep the output of `anchor-history` somewhere that database administrators canno
    psql -U postgres -c "ALTER DATABASE modelcard RENAME TO modelcard_old"
    ```
 
-3. Create an empty database, and fill it from the backup. The first command asks for the passwords of both accounts: enter those from your `.env`.
+3. Get the version of the app that belongs to the backup. Restore the `.env` and the signing key that were saved with it.
+4. Create an empty database, and fill it from the backup. The first command asks for a password for each account. For `modelcard_app`, enter the one from `DATABASE_URL` in `.env` (with the real characters in place of percent codes such as `%40`). For `modelcard_owner`, you can choose a new one if you do not know the old one.
 
    ```
    psql -U postgres -f scripts/setup-db.sql
    pg_restore -U postgres -d modelcard modelcard.dump
    ```
 
-4. Restore `.env` and the signing key, and use the version of the app that belongs to the backup.
-5. Run `pnpm verify-history`, and compare the result with saved output. Entries from after the backup are missing. Then start the app.
+5. **Sign everyone out,** because the backup also contains old sessions:
+
+   ```
+   psql -U postgres -d modelcard -c "DELETE FROM sessions"
+   ```
+
+6. Prepare the app, and check the history. Entries from after the backup are missing:
+
+   ```
+   pnpm install --frozen-lockfile
+   pnpm build
+   pnpm verify-history
+   ```
+
+7. Find out what was undone. Accounts, roles, passwords and approvals are as they were at the time of the backup. If you still have the present database, run both commands for `modelcard` and for `modelcard_old`, and compare:
+
+   ```
+   psql -U postgres -d modelcard_old -c "SELECT email, role, is_active FROM users ORDER BY email"
+   psql -U postgres -d modelcard_old -c "SELECT m.name, v.label, v.status FROM model_versions v JOIN models m ON m.id = v.model_id ORDER BY 1, 2"
+   ```
+
+8. Start the app with `pnpm start`, but let only an admin and an approver in at first. **Deactivate again** who had been deactivated, correct roles, set new passwords where they had been changed for safety, and **retire again** what had been retired. Then open it for everyone.
 
 ## Accounts
 
