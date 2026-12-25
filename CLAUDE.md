@@ -18,6 +18,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `src/evidence/check.ts` is also bundled into the offline tool (`tools/`), so nothing it imports may need the database, settings or Next.js.
 
+The codemaps in `docs/codemaps` list every source file with its purpose: update them when you add, rename or remove one. `CONTRIBUTING.md` says which document belongs to which kind of change. `tests/unit/docs.test.ts` checks links, codemaps, settings and commands.
+
 ## Rules that span several files
 
 - **`expired` is never stored.** `effectiveStatus` calculates it from the expiry date (valid through that day, UTC). `hasStatus` in `queries.ts` repeats the rule in SQL for correct totals. Change both.

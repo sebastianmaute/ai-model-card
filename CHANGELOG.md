@@ -19,3 +19,4 @@ Before 1.0.0, a minor version can also contain changes that need your attention.
 - **Vulnerabilities:** component lists for each version, a daily check with OSV and CISA, and answers that a second person confirms.
 - **Settings page:** admins choose the timestamp service and the trusted certificates in the app.
 - **Version number:** signed-in users see it at the bottom of every page.
+- **Documents:** guides for users, operators, auditors and developers, in `docs`.

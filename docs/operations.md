@@ -1,0 +1,101 @@
+# Operations
+
+For whoever installs and runs the app. Install it first as described in the [README](../README.md#set-up).
+
+## Run in production
+
+```
+pnpm install --frozen-lockfile
+pnpm db:migrate
+pnpm build
+pnpm start
+```
+
+- **HTTPS is required.** Put a reverse proxy in front of the app, and set `BETTER_AUTH_URL` to the public `https://` address.
+- **Protect the login limit.** The proxy must set or append `X-Forwarded-For`, must be listed in `TRUSTED_PROXIES`, and must be the only way to reach the app. Otherwise attackers can avoid the limit on login attempts.
+- **Pass on the public address.** The proxy must send the public host name as `Host` or `X-Forwarded-Host`. Otherwise login works, but every form is refused. It must also allow requests of 6 MB, because component files can have 5 MB. For nginx: `proxy_set_header Host $host;` and `client_max_body_size 6m;`.
+- **Limit the database accounts.** Remove a right that only the tests need: `ALTER ROLE modelcard_owner NOCREATEDB;`. Set `DATABASE_OWNER_URL` only while you run migrations.
+- **Install security updates**, above all for Next.js and Better Auth. Run `pnpm audit` regularly.
+- **Back up** the database, `.env` and the signing key, and try to restore them once:
+
+  ```
+  pg_dump -U postgres -Fc -f modelcard.dump modelcard
+  ```
+
+## Daily commands
+
+| Command | Why daily |
+|---|---|
+| `pnpm anchor-history` | Outside proofs only cover entries up to the last run. See [Evidence](evidence.md#outside-proofs-optional) |
+| `pnpm check-vulnerabilities` | After three days without a complete check, pages say "Check out of date". See [Vulnerabilities](vulnerabilities.md) |
+
+Run them in this order, from the project folder, with an account that can read `.env`. Both exit with 1 if something needs your attention, so let the scheduler report that. Neither runs by itself.
+
+**Windows Task Scheduler:** create one task for each command, with the project folder in **Start in**:
+
+| Field | Value |
+|---|---|
+| Program | `cmd` |
+| Arguments | `/c "pnpm anchor-history >> D:\proofs\anchor.log 2>&1"` |
+
+**Linux (cron):**
+
+```
+15 3 * * * cd /srv/model-card && pnpm anchor-history >> /var/log/model-card/anchor.log 2>&1
+45 3 * * * cd /srv/model-card && pnpm check-vulnerabilities >> /var/log/model-card/check.log 2>&1
+```
+
+Keep the output of `anchor-history` somewhere that database administrators cannot change. [Evidence](evidence.md#outside-proofs-optional) explains why.
+
+## Accounts
+
+- Admins add people on the **Users** page and tell them the first password. The app sends no emails.
+- People who leave are **deactivated**, not deleted, because the history refers to them. This signs them out at once.
+- If someone forgets their password, an admin sets a new one. The history records it.
+- If no admin can sign in any more, create another one on the server with `pnpm create-admin`.
+- A person has exactly one role. Someone who owns models and also approves those of others needs two accounts, and the app then cannot tell that they are the same person. Avoid this.
+
+## Replace the signing key
+
+Do this if the key may have been read by someone else, or if your rules ask for it.
+
+1. Set `EVIDENCE_KEY_FILE` to a **new** path. The command never overwrites a key.
+2. Run `pnpm create-signing-key`, and restart the app.
+3. If you use a certificate, get a new one for the new key. Until then, no packages can be made.
+4. Give auditors the new fingerprint. Older packages still need the old one. If someone else had the old key, tell auditors since when it must not be trusted.
+
+## Update
+
+1. Note your version, which signed-in users see at the bottom of every page. Back up the database, `.env` and the signing key as above.
+2. Stop the app. `pnpm build` replaces files that a running app needs, and an old app may not fit the new tables.
+3. Get the new version. Read in its [CHANGELOG.md](../CHANGELOG.md) what changed since yours, and compare `.env.example` with your `.env` for new settings.
+4. Set `DATABASE_OWNER_URL`, and run:
+
+   ```
+   pnpm install --frozen-lockfile
+   pnpm db:migrate
+   pnpm build
+   ```
+
+5. Remove `DATABASE_OWNER_URL` again, and start the app with `pnpm start`.
+6. Run `pnpm verify-history`, and compare the result with output that you saved before. If you use evidence packages, also run `pnpm build:tool` and give auditors the new file.
+7. If the vulnerability check is switched on, look for your own packages on the **Components** pages. The app now recognises more private repositories, but only in files uploaded from now on. Add patterns for the others to `VULNERABILITY_PRIVATE_PACKAGES`, which also apply to saved lists.
+
+If something goes wrong, stop the app and restore the backup together with the old version.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| "Invalid environment settings" at the start | The message names the setting in `.env` that is wrong, but not its value |
+| Login works, but every form is refused | The proxy does not pass on the public host name. See [Run in production](#run-in-production) |
+| "No evidence packages at the moment" | The text after it gives the reason, such as an expired certificate or an unreadable key file |
+| "The timestamp was signed with an unexpected certificate" | The service has changed its certificate. Compare the new fingerprint with the one it publishes, and trust it on the **Settings** page. Keep the old one |
+| "The clock of the timestamp service differs too much from ours" | Correct the server's clock. More than 10 minutes are refused |
+| "Some history entries are dated later than now" | The server's clock was wrong earlier. The message says when timestamps are possible again |
+| "Another check is running" | Wait until the other `pnpm check-vulnerabilities` has ended |
+| "Nothing was changed. Earlier findings stay as they are." | OSV or CISA did not answer completely. Run the command again later |
+| `verify-history` or **Integrity** reports problems | Someone may have changed the database directly. Do not repair anything yet: save the output and a backup, and find out who had access |
+| "Entry … from the saved output is missing" | Entries were removed, or an older backup was restored. After a planned restore, this is expected |
+
+Logs contain the place of an error but never its message, because that could include personal data or card text.
