@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { PASSWORD, emailOf, makeUser, uniqueName } from "./database";
 import { expect, signIn, submitLogin, test } from "./helpers";
 
@@ -8,6 +9,17 @@ test("anonymous visitor goes to login", async ({ openAs }) => {
   const page = await openAs(null);
   await page.goto("/users");
   await expect(page).toHaveURL(/\/login$/);
+});
+
+test("only people who are signed in see the version", async ({ openAs }) => {
+  const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+  const visitor = await openAs(null);
+  await visitor.goto("/login");
+  await expect(visitor.getByRole("button", { name: "Sign in" })).toBeVisible();
+  expect(await visitor.content()).not.toContain(`Model Card Registry ${version}`);
+  const page = await openAs("viewer");
+  await page.goto("/");
+  await expect(page.getByRole("contentinfo")).toHaveText(`Model Card Registry ${version}`);
 });
 
 test.describe("refused logins", () => {

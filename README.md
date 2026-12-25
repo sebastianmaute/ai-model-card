@@ -58,7 +58,7 @@ pnpm start
 
 1. Back up the database, `.env` and the signing key as above.
 2. Stop the app. `pnpm build` replaces files that a running app needs, and an old app may not fit the new tables.
-3. Get the new version, and compare `.env.example` with your `.env` for new settings.
+3. Read in [CHANGELOG.md](CHANGELOG.md) what changed since your version, which signed-in users see at the bottom of every page. Get the new version, and compare `.env.example` with your `.env` for new settings.
 4. Set `DATABASE_OWNER_URL`, and run:
 
    ```
@@ -222,6 +222,15 @@ Articles 19 and 26 of the EU AI Act ask for logs of high-risk systems to be kept
 The tests create their own databases `modelcard_test_1` to `modelcard_test_8` and `modelcard_e2e`, and never touch `modelcard`.
 
 The design is in [docs/superpowers/specs](docs/superpowers/specs/2026-12-24-model-registry-design.md), and that of the vulnerability checks [next to it](docs/superpowers/specs/2026-12-24-vulnerability-registers-design.md), together with that of the [settings](docs/superpowers/specs/2026-12-24-app-settings-design.md).
+
+### Release a version
+
+The numbers follow [Semantic Versioning](https://semver.org/). [CHANGELOG.md](CHANGELOG.md) says what counts as major, minor and patch here.
+
+1. Collect changes in the changelog under `## [Unreleased]` while you work.
+2. For a release, choose the number, enter it as `version` in `package.json`, and turn that heading into `## [1.2.3] - 2026-12-31`. A test fails if the two numbers differ.
+3. Run `pnpm check` and `pnpm test:e2e`, and merge into `main`.
+4. Mark that commit: `git tag -a v1.2.3 -m "Version 1.2.3"`, then `git push origin v1.2.3`.
 
 ## Licence
 

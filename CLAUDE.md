@@ -34,6 +34,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Browser code must not reach `node:crypto`**, because its replacement breaks the security policy. In `src/domain/vulnerabilities`, only `ecosystems.ts`, `finding.ts` and `summary.ts` are safe there; from the others import types only.
 - **Settings from the app have no table.** The newest `change_settings` entry in the history is the setting, so write it only with `changeSettings`. `.env` wins for each value: read them only through `effectiveSettings`. `trustedSigners` is `null` if nobody ever chose any (any signer is accepted), and `[]` if none is trusted.
 - **PostgreSQL lock numbers** are in `src/services/locks.ts`. Take the settings lock before the history lock.
+- **`package.json` is the only place for the version** (`src/lib/version.ts` reads it). Changes that users or operators notice go into `CHANGELOG.md` under `## [Unreleased]`, which also defines major, minor and patch. Never show the version to people who are not signed in.
 - **All times come from the app's clock**, never from the database, so that tests can move it.
 - **The Better Auth admin plugin is not used.** It would add its own endpoints that change users without a history entry. `users.ts` does this instead, and protects the last active admin.
 - **New tables need explicit rights** for `modelcard_app` in a hand-written part of the migration, as in `drizzle/0001_*.sql` and `0004_*.sql`.
