@@ -17,6 +17,7 @@ These files are in `tests`. No test contacts a real outside service.
 | `full-card.ts` | A complete card |
 | `osv-service.ts` | Stands in for OSV and CISA |
 | `run-script.ts` | Runs a command as a user would |
+| `speed.ts` | Limits for tests of speed, which are higher on GitHub |
 | `test-calendar.ts` | An OpenTimestamps calendar |
 | `timestamp-service.ts` | A timestamp service |
 | `integration/helpers.ts`, `integration/finding-helpers.ts` | Users, versions and findings in the database |

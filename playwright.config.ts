@@ -15,7 +15,7 @@ const keyFile = resolve("tests/e2e/.auth/evidence-key.pem");
 if (!existsSync(keyFile)) {
   mkdirSync("tests/e2e/.auth", { recursive: true });
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  writeFileSync(keyFile, privateKey.export({ type: "pkcs8", format: "pem" }));
+  writeFileSync(keyFile, privateKey.export({ type: "pkcs8", format: "pem" }), { flag: "wx", mode: 0o600 });
 }
 
 // Runs the vulnerability check, which changes the versions of all tests.
