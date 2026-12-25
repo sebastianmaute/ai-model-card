@@ -8,7 +8,7 @@ What changed for people who use or run the Model Card Registry. The format follo
 
 Before 1.0.0, a minor version can also contain changes that need your attention. They are then marked with **Attention**.
 
-## [0.1.0] - not released yet
+## [0.1.0] - 2026-12-25
 
 ### Added
 
