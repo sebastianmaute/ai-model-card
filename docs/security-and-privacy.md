@@ -6,7 +6,7 @@ This describes how the app works. It is not legal advice, and nobody has certifi
 
 ## Data that leaves your network
 
-Everything here is **off until you switch it on**. Without it, the app contacts nobody.
+Everything in this table is **off until you switch it on**. Without it, the running app contacts nobody.
 
 | Receiver | What it gets | When |
 |---|---|---|
@@ -17,7 +17,9 @@ Everything here is **off until you switch it on**. Without it, the app contacts 
 
 Each of them also sees the address of your server. Names of models, people and your own packages are not sent, as long as the app can recognise your packages. [Vulnerabilities](vulnerabilities.md) explains how to make sure of that.
 
-Pages load nothing from other servers: no fonts, no analytics, no pictures. Better Auth's usage reports are switched off.
+Pages load nothing from other servers: no fonts, no analytics, no pictures. The usage reports of Next.js and Better Auth are switched off.
+
+Installing and updating is different: `pnpm install` downloads packages from the npm registry, and `pnpm audit` sends it the names and versions of the packages that the app itself is made of.
 
 ## Personal data
 
@@ -28,7 +30,8 @@ Pages load nothing from other servers: no fonts, no analytics, no pictures. Bett
 | IP address, browser | Sessions | Login |
 | IP address | Counters for login attempts | Protection against guessing |
 | Who did what and when | History | Proof of approvals |
-| Name of the approver | History, exports, evidence packages | Proof of approvals |
+| Name of the approver and the owner | All exports. In evidence packages, everyone who appears in the history of the version | Proof of approvals |
+| Who answered and confirmed serious findings | PDF, Markdown and JSON exports, evidence packages | Proof of the assessment |
 | What people write into cards, reasons and conditions | Models and history | Documentation |
 
 **The history cannot be erased.** This is what makes it a proof, but it also applies to personal data in it. Before you start:
