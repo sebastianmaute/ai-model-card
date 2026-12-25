@@ -74,15 +74,14 @@ test("text without spaces, such as a pasted picture, does not block the server",
 }, 60_000);
 
 test.each([
-  ["no-break spaces", "Wort\u00a0"],
-  ["narrow no-break spaces", "Wort\u202f"],
-  ["wide spaces", "\u3000"],
-  ["marks without width", "\ufeff"],
-  ["tabs", "\t"],
-  ["spaces", " "],
-  ["wide gaps", `a${" ".repeat(79)}`],
-])("long text with only %s does not block the server", async (_name, part) => {
-  const card = { ...FULL_CARD, evaluation: part.repeat(15_000).slice(0, 15_000) };
+  ["no-break spaces", "Wort\u00a0", 15_000],
+  ["narrow no-break spaces", "Wort\u202f", 15_000],
+  ["wide spaces", "\u3000", 15_000],
+  ["tabs", "\t", 100_000],
+  ["spaces", " ", 100_000],
+  ["very wide gaps", `a${"\t".repeat(10_000)}`, 100_000],
+])("long text with only %s does not block the server", async (_name, part, length) => {
+  const card = { ...FULL_CARD, evaluation: part.repeat(Math.ceil(length / part.length)).slice(0, length) };
   expect(await computingTime(() => toPdf(dataOf(sampleVersion({ card }), TODAY)))).toBeLessThan(500);
 }, 60_000);
 

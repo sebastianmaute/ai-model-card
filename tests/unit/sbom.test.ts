@@ -205,6 +205,8 @@ test.each([
   ["hg+ssh://hg@code.acme-corp.com:team/x", true],
   ["git+file:///srv/x", true],
   ["link:../x", true],
+  ["scm:git:file:///srv/x", true],
+  ["scm:git:../x", true],
   ["workspace:packages/x", true],
   // Many public packages name their own Git server like this in their description.
   ["git+https://git.example.org/x/x.git", false],

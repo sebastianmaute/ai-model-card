@@ -60,6 +60,8 @@ export type CheckSnapshot = Readonly<{
     findingId: string;
     vulnerabilityId: string;
     component: string;
+    /** Decides which component a finding belongs to, so the integrity check compares it. */
+    componentKey: string;
     severity: Severity;
     isExploited: boolean;
     /** Only if it is, so that older snapshots stay the same. */
@@ -68,10 +70,10 @@ export type CheckSnapshot = Readonly<{
   /** Only if there are any. Findings that the source now calls differently, such as "GHSA-1 in torch 1.0". */
   renamed?: readonly Readonly<{ findingId: string; from: string; to: string }>[];
   /** Only if there are any. The others turned out to be the same vulnerability as this one. */
-  joined?: readonly Readonly<{ findingId: string; about: string; others: readonly string[]; answersCountFrom: string | null }>[];
+  joined?: readonly Readonly<{ findingId: string; about: string; componentKey: string | null; others: readonly string[]; answersCountFrom: string | null }>[];
 }>;
 /** Answers to findings, or decisions about them, exactly as they are stored. */
-export type AnswerSnapshot = Readonly<{ events: readonly (FindingEvent & Readonly<{ about: string }>)[] }>;
+export type AnswerSnapshot = Readonly<{ events: readonly (FindingEvent & Readonly<{ about: string; componentKey: string | null }>)[] }>;
 export type AddedFinding = Readonly<{ id: string; title: string; description: string; severity: Severity; url: string }>;
 /** Findings that a person described. They never change afterwards. */
 export type AddedSnapshot = Readonly<{ added: readonly AddedFinding[] }>;

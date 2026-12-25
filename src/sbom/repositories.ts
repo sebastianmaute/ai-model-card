@@ -75,8 +75,9 @@ export function isPublicCode(address: string, publicMirrors: readonly string[]):
  * Only what is clearly inside a private network, a company's own repository, reached by SSH or a package file elsewhere counts.
  */
 export function isInternalPlace(type: string, stated: string, publicMirrors: readonly string[]): boolean {
-  if (LOCAL_SCHEME.test(stated) || LOCAL_PATH.test(stated)) return true;
-  const address = stated.replace(SCM_PREFIX, "").replace(SHORT_SSH, "ssh://$1/").replace(SHORT_SSH_WITH_SCHEME, "$1/");
+  const named = stated.replace(SCM_PREFIX, "");
+  if (LOCAL_SCHEME.test(named) || LOCAL_PATH.test(named)) return true;
+  const address = named.replace(SHORT_SSH, "ssh://$1/").replace(SHORT_SSH_WITH_SCHEME, "$1/");
   if (!address.includes("://")) return false;
   const place = placeOf(address);
   // An SSH address that cannot be read counts as private, to be safe.

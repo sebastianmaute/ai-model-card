@@ -72,7 +72,7 @@ export async function addEvents(
       .set(storedStateOf(finding.row, [...finding.events, event]))
       .where(inArray(findings.id, group.map(({ event: { findingId } }) => findingId)));
   }
-  const events = added.map(({ finding, event }) => ({ ...event, about: nameOf(finding.row) }));
+  const events = added.map(({ finding, event }) => ({ ...event, about: nameOf(finding.row), componentKey: finding.row.componentKey }));
   return { action, actorId: actor.id, ...target, reason, snapshot: { events } };
 }
 

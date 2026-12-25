@@ -233,7 +233,7 @@ test("the history says which findings a check renamed or joined", async ({ openA
       versionId,
       snapshot: {
         serious: [],
-        joined: [{ findingId: first, about: "GHSA-1 in torch 1.0", others: [second], answersCountFrom: null }],
+        joined: [{ findingId: first, about: "GHSA-1 in torch 1.0", componentKey: "key", others: [second], answersCountFrom: null }],
         renamed: [{ findingId: first, from: "GHSA-1 in torch 1.0", to: "CVE-1 in torch 1.0" }],
       },
     }),

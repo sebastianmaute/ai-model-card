@@ -25,6 +25,8 @@ test.each([
   ["maven", "org.x:lib:jar"],
   ["maven", "lib"],
   ["golang", "https://github.com/x/y"],
+  // How Go writes "Azure" in the addresses of its download servers.
+  ["golang", "github.com/!azure/x"],
   ["cargo", "serde[derive]"],
   ["cargo", "a/b"],
   ["nuget", "A,B"],
@@ -58,6 +60,7 @@ test.each([
   ["golang", "stdlib"],
   ["cargo", "serde_json"],
   ["nuget", "Newtonsoft.Json"],
+  ["nuget", "Cafe\u0301.Tools"],
   ["gem", "net-http2"],
   ["composer", "symfony/http-kernel"],
   ["pub", "flutter_svg"],

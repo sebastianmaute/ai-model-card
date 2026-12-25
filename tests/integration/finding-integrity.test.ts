@@ -52,6 +52,37 @@ test.each([
   expect(await problems()).toEqual([`Version ${versionId} does not match its history: what findings are about.`]);
 });
 
+test("an answer that was moved to another component by its key is found, and stays found after a check", async () => {
+  const { owner, versionId } = await makeListed(python("torch"), python("numpy"));
+  const osv = await startOsv({ torch: ["CVE-1"], numpy: ["CVE-1"] });
+  await osv.check();
+  const [numpy, torch] = await findingsOf(versionId);
+  await answerFindings(db, owner, versionId, { findingIds: [torch.id], answer: "affected", reason: "Test" });
+  await tamper(`UPDATE findings SET component_key = 'other' WHERE id = '${numpy.id}'`);
+  await tamper(`UPDATE findings SET component_key = '${numpy.componentKey}' WHERE id = '${torch.id}'`);
+  await tamper(`UPDATE findings SET component_key = '${torch.componentKey}' WHERE id = '${numpy.id}'`);
+  const expected = [`Version ${versionId} does not match its history: what findings are about.`];
+  expect(await problems()).toEqual(expected);
+  await osv.check(later(1));
+  expect(await problems()).toEqual(expected);
+});
+
+test("a later joining does not bring back answers that no longer count", async () => {
+  const { versionId, osv, id, answer } = await withAnswer("GHSA-1", "PYSEC-1");
+  const [other] = (await findingsOf(versionId)).filter((finding) => finding.id !== id);
+  await answer(other.id, "not_affected");
+  osv.data.advisories = { "GHSA-1": { aliases: ["CVE-1"] }, "PYSEC-1": { aliases: ["CVE-1"] } };
+  await osv.check(later(1));
+  expect(await statusesOf(versionId)).toEqual(["CVE-1 open"]);
+  osv.report({ torch: ["GHSA-1", "PYSEC-1", "GHSA-0"] });
+  await osv.check(later(2));
+  expect(await problems()).toEqual([]);
+  await tamper("UPDATE findings SET answers_count_from = NULL WHERE merged_into IS NULL");
+  osv.data.advisories = { ...osv.data.advisories, "GHSA-0": { aliases: ["CVE-1"] } };
+  await osv.check(later(3));
+  expect((await problems()).join()).toContain("joined findings");
+});
+
 test("a serious finding is protected before anyone answers it", async () => {
   const { versionId } = await withAnswer("CVE-1", "CVE-9");
   await tamper("UPDATE findings SET vulnerability_id = 'CVE-8' WHERE vulnerability_id = 'CVE-9'");

@@ -65,6 +65,7 @@ test("answers and confirmations change the status, with one history entry each",
     id: expect.any(String),
     findingId: ids[0],
     about: "CVE-1 in torch 1.0",
+    componentKey: expect.stringMatching(/^[0-9a-f]{64}$/),
     kind: "answer",
     answer: "not_affected",
     reason: "Not reachable",
@@ -388,7 +389,7 @@ describe("integrity", () => {
       const [{ id }] = await tx.insert(findingEvents).values(event).returning();
       await tx.update(findings).set({ status: "not_affected" });
       const { model } = await getVersion(tx, versionId);
-      const snapshot = { events: [{ ...event, id, about: "", at: event.at.toISOString() }] };
+      const snapshot = { events: [{ ...event, id, about: "", componentKey: null, at: event.at.toISOString() }] };
       await record(tx, { action: "confirm_answers", actorId: owner.id, modelId: model.id, versionId, snapshot });
     });
     expect((await verifyHistory(db)).problems).toEqual([

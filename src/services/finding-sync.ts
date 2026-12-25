@@ -47,11 +47,12 @@ function advisoryFor(row: StoredFinding, advisories: readonly Advisory[]): Advis
   );
 }
 
-type Described = "vulnerabilityId" | "componentName" | "componentVersion" | "severity" | "isExploited" | "isMalicious";
+type Described = "vulnerabilityId" | "componentKey" | "componentName" | "componentVersion" | "severity" | "isExploited" | "isMalicious";
 
 const describe = (row: Pick<StoredFinding, Described>): Omit<SeriousFinding, "findingId"> => ({
   vulnerabilityId: row.vulnerabilityId ?? "",
   component: `${row.componentName} ${row.componentVersion}`,
+  componentKey: row.componentKey ?? "",
   severity: row.severity,
   isExploited: row.isExploited,
   ...(row.isMalicious && { isMalicious: true }),
@@ -91,7 +92,7 @@ async function join(
   return {
     row: { ...oldest.row, answersCountFrom: countFrom === null ? null : new Date(countFrom) },
     events: group.flatMap(({ events }) => events),
-    joined: [{ findingId: oldest.row.id, about: nameOf(oldest.row), others: ids, answersCountFrom: countFrom }],
+    joined: [{ findingId: oldest.row.id, about: nameOf(oldest.row), componentKey: oldest.row.componentKey, others: ids, answersCountFrom: countFrom }],
   };
 }
 

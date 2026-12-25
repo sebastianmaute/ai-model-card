@@ -210,6 +210,20 @@ test("no timestamp is stored while entries are dated later than it, because it c
   expect((await verifyHistory(db)).problems).toEqual([]);
 });
 
+test("no timestamp is stored that is too early for the entries, even if both clocks are only a little wrong", async () => {
+  const minutes = (count: number) => new Date(Date.now() + count * 60_000);
+  const answer = await createTimestampService();
+  const server = await startServer(async ({ body }) => ({ body: await answer(body, minutes(-6)) }));
+  vi.useFakeTimers({ toFake: ["Date"], now: minutes(8) });
+  try {
+    await addHistory();
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(await anchorHead(db, { ...OFF, timestampUrl: server.url })).toMatchObject([{ outcome: "failed" }]);
+  expect(await db.select().from(historyAnchors)).toEqual([]);
+});
+
 test("saved output of the commands finds removed entries and proofs", async () => {
   // The command is a program of its own, so it always has the real time.
   vi.useRealTimers();

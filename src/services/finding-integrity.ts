@@ -15,13 +15,21 @@ type Recorded = Readonly<{
   added: readonly string[];
   /** What findings are about, by their IDs. Findings that were never serious or answered are missing. */
   names: ReadonlyMap<string, string>;
-  /** Which finding stands for a joined one. */
+  componentKeys: ReadonlyMap<string, string | null>;
+  /** Which finding a joined one became part of. That one can have been joined later too. */
   joinedInto: ReadonlyMap<string, string>;
   countFrom: ReadonlyMap<string, string | null>;
 }>;
 export type RecordedFindings = ReadonlyMap<string, Recorded>;
 
-const NOTHING: Recorded = { events: [], added: [], names: new Map(), joinedInto: new Map(), countFrom: new Map() };
+const NOTHING: Recorded = {
+  events: [],
+  added: [],
+  names: new Map(),
+  componentKeys: new Map(),
+  joinedInto: new Map(),
+  countFrom: new Map(),
+};
 
 const EVENT_FIELDS = ["id", "findingId", "kind", "answer", "reason", "actorId", "at", "severity", "isExploited"];
 const ADDED_FIELDS = ["id", "title", "description", "severity", "url", "reporterId"];
@@ -41,40 +49,54 @@ const isAsAdded = (row: typeof findings.$inferSelect): boolean =>
   !row.isMalicious &&
   [row.mergedInto, row.answersCountFrom, row.componentKey].every((value) => value === null);
 
-/** The first name stays. If a later entry says something else, someone changed the finding in between. */
-const withNames = (names: Recorded["names"], more: readonly (readonly [string, string])[]): Recorded["names"] =>
-  new Map([...more.toReversed(), ...names]);
+/** The first value stays. If a later entry says something else, someone changed the finding in between. */
+const withFirst = <T>(known: ReadonlyMap<string, T>, more: readonly (readonly [string, T])[]): ReadonlyMap<string, T> =>
+  more.length === 0 ? known : new Map([...more.toReversed(), ...known]);
 
-/** A new name only counts for a finding that had the right one before. */
-function withNewName(names: Recorded["names"], change: Fields): Recorded["names"] {
-  const id = textOf(change.findingId);
-  const from = textOf(change.from);
-  return (names.get(id) ?? from) === from ? new Map([...names, [id, textOf(change.to)]]) : names;
+const namesFrom = (changes: readonly Fields[], nameOfChange: (change: Fields) => string) =>
+  changes.map((change) => [textOf(change.findingId), nameOfChange(change)] as const);
+const keysFrom = (changes: readonly Fields[]) =>
+  changes.map((change) => [textOf(change.findingId), textOrNull(change.componentKey)] as const);
+
+/** "torch 1.0" of "CVE-1 in torch 1.0" */
+const componentIn = (name: string): string => name.slice(name.indexOf(" in "));
+
+/** A new name only counts for a finding that had the right one before. A check never moves a finding to another component. */
+function withNewNames(names: Recorded["names"], changes: readonly Fields[]): Recorded["names"] {
+  if (changes.length === 0) return names;
+  const next = new Map(names);
+  for (const change of changes) {
+    const [id, from, to] = [change.findingId, change.from, change.to].map(textOf);
+    if ((next.get(id) ?? from) !== from) continue;
+    next.set(id, componentIn(from) === componentIn(to) ? to : from);
+  }
+  return next;
 }
 
-function withJoined(before: Recorded, change: Fields): Recorded {
-  const id = textOf(change.findingId);
-  const others = listOf(change.others).map(textOf);
-  // Also those that were joined into one of the others before.
-  const moved = [...before.joinedInto].filter(([, into]) => others.includes(into)).map(([other]) => other);
-  return {
-    ...before,
-    names: withNames(before.names, [[id, textOf(change.about)]]),
-    joinedInto: new Map([...before.joinedInto, ...[...others, ...moved].map((other) => [other, id] as const)]),
-    countFrom: new Map([...before.countFrom, [id, textOrNull(change.answersCountFrom)]]),
-  };
+/** The latest date from which answers count. It never goes back, even if the check that joined them saw an earlier one. */
+const latest = (dates: readonly (string | null | undefined)[]): string | null =>
+  dates.filter((date) => typeof date === "string").toSorted().at(-1) ?? null;
+
+function withJoined(before: Recorded, changes: readonly Fields[]): Recorded {
+  if (changes.length === 0) return before;
+  const joinedInto = new Map(before.joinedInto);
+  const countFrom = new Map(before.countFrom);
+  for (const change of changes) {
+    const id = textOf(change.findingId);
+    const others = listOf(change.others).map(textOf);
+    for (const other of others) joinedInto.set(other, id);
+    countFrom.set(id, latest([textOrNull(change.answersCountFrom), ...[id, ...others].map((one) => countFrom.get(one))]));
+  }
+  return { ...before, joinedInto, countFrom };
 }
 
 function withCheck(before: Recorded, content: Fields): Recorded {
-  const joined = listOf(content.joined).map(fieldsOf).reduce(withJoined, before);
-  const names = listOf(content.renamed).map(fieldsOf).reduce(withNewName, joined.names);
-  const serious = listOf(content.serious).map(fieldsOf);
+  const [joined, renamed, serious] = [content.joined, content.renamed, content.serious].map((list) => listOf(list).map(fieldsOf));
+  const names = withNewNames(withFirst(before.names, namesFrom(joined, ({ about }) => textOf(about))), renamed);
   return {
-    ...joined,
-    names: withNames(
-      names,
-      serious.map((finding) => [textOf(finding.findingId), `${textOf(finding.vulnerabilityId)} in ${textOf(finding.component)}`]),
-    ),
+    ...withJoined(before, joined),
+    names: withFirst(names, namesFrom(serious, (one) => `${textOf(one.vulnerabilityId)} in ${textOf(one.component)}`)),
+    componentKeys: withFirst(before.componentKeys, [...keysFrom(joined), ...keysFrom(serious)]),
   };
 }
 
@@ -87,7 +109,8 @@ export function withEntry(before: Recorded = NOTHING, { action, actorId, snapsho
     return {
       ...before,
       events: [...before.events, ...events.map(eventHash)],
-      names: withNames(before.names, events.map(({ findingId, about }) => [textOf(findingId), textOf(about)])),
+      names: withFirst(before.names, namesFrom(events, ({ about }) => textOf(about))),
+      componentKeys: withFirst(before.componentKeys, keysFrom(events)),
     };
   }
   if (action !== "add_finding") return before;
@@ -97,15 +120,28 @@ export function withEntry(before: Recorded = NOTHING, { action, actorId, snapsho
 
 type Compared = Pick<
   typeof findings.$inferSelect,
-  "id" | "kind" | "title" | "vulnerabilityId" | "componentName" | "componentVersion" | "mergedInto" | "answersCountFrom"
+  "id" | "kind" | "title" | "vulnerabilityId" | "componentKey" | "componentName" | "componentVersion" | "mergedInto" | "answersCountFrom"
 >;
 
-const hasRecordedName = (row: Compared, { names }: Recorded): boolean => (names.get(row.id) ?? nameOf(row)) === nameOf(row);
+const isAboutTheSame = (row: Compared, { names, componentKeys }: Recorded): boolean =>
+  (names.get(row.id) ?? nameOf(row)) === nameOf(row) &&
+  (!componentKeys.has(row.id) || componentKeys.get(row.id) === row.componentKey);
+
+/** The finding that stands for this one. Damaged entries could form a circle. */
+function standsFor(id: string, joinedInto: Recorded["joinedInto"]): string | null {
+  const seen = new Set([id]);
+  let last: string | null = null;
+  for (let next = joinedInto.get(id); next !== undefined && !seen.has(next); next = joinedInto.get(next)) {
+    seen.add(next);
+    last = next;
+  }
+  return last;
+}
 
 /** Findings added by hand are never joined. They are compared as a whole. */
 const isJoinedAsRecorded = (row: Compared, { joinedInto, countFrom }: Recorded): boolean =>
   row.kind === "manual" ||
-  ((joinedInto.get(row.id) ?? null) === row.mergedInto &&
+  (standsFor(row.id, joinedInto) === row.mergedInto &&
     (countFrom.get(row.id) ?? null) === (row.answersCountFrom?.toISOString() ?? null));
 
 const isSameSet = (a: readonly string[], b: readonly string[]): boolean =>
@@ -129,7 +165,7 @@ function differencesOf({ rows, manual, events }: Stored, expected: Recorded): st
   return [
     ...(isSameSet(answers, expected.events) ? [] : ["answers to findings"]),
     ...(isSameSet(added, expected.added) && manual.every(isAsAdded) ? [] : ["findings added by hand"]),
-    ...(rows.every((row) => hasRecordedName(row, expected)) ? [] : ["what findings are about"]),
+    ...(rows.every((row) => isAboutTheSame(row, expected)) ? [] : ["what findings are about"]),
     ...(rows.every((row) => isJoinedAsRecorded(row, expected)) ? [] : ["joined findings"]),
     ...(rows.every((row) => hasRightStatus(row, eventsFor)) ? [] : ["status of findings"]),
   ];
@@ -143,9 +179,10 @@ export async function findingDifferences(
 ): Promise<ReadonlyMap<string, readonly string[]>> {
   if (versionIds.length === 0) return new Map();
   const isWanted = inArray(findings.versionId, [...versionIds]);
-  const { versionId, id, kind, title, vulnerabilityId, componentName, componentVersion, mergedInto, answersCountFrom } = findings;
+  const { versionId, id, kind, title, vulnerabilityId, mergedInto, answersCountFrom } = findings;
+  const { componentKey, componentName, componentVersion } = findings;
   const { severity, isExploited, isMalicious, isReported, status, hasChanged } = findings;
-  const about = { id, kind, title, vulnerabilityId, componentName, componentVersion, mergedInto, answersCountFrom };
+  const about = { id, kind, title, vulnerabilityId, componentKey, componentName, componentVersion, mergedInto, answersCountFrom };
   const rows = await db
     .select({ versionId, ...about, severity, isExploited, isMalicious, isReported, status, hasChanged })
     .from(findings)
