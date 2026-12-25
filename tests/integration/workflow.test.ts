@@ -3,7 +3,6 @@ import { expect, test } from "vitest";
 import { users } from "@/db/auth-schema";
 import { historyEntries } from "@/db/schema";
 import { emptyCard } from "@/domain/card";
-import { emptyDetails } from "@/domain/details";
 import { InvalidTransition, NotFound, PermissionDenied, StaleEdit } from "@/domain/errors";
 import type { Actor } from "@/domain/lifecycle";
 import { findingsMark } from "@/domain/vulnerabilities/findings-mark";
@@ -48,7 +47,14 @@ test("submit records submitter and snapshot", async () => {
   expect(entry).toMatchObject({ action: "submit", actorId: owner.id });
   expect(entry?.snapshot).toEqual({
     ...FULL_CARD,
-    ...emptyDetails,
+    // Written out: details that are added later must be missing here while they are empty.
+    license: "",
+    baseModel: "",
+    datasets: "",
+    downloadUrl: "",
+    sha256: "",
+    logLocation: "",
+    logRetentionMonths: null,
     risk: "low",
     label: "1.0",
     model: { name: expect.any(String), origin: "in_house", provider: null, ownerId: owner.id },

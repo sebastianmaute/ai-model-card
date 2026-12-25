@@ -93,7 +93,8 @@ Easier than a new section, because details are optional.
    Never write `newDetail ?? ""` in `snapshotOf`: this puts the empty field back.
 
 4. Add it to `src/lib/detail-rows.ts` and `src/components/details-fields.tsx`, and to the exports. TypeScript then names the places in the tests that need the field too.
-5. Test that an entry from before the change still passes `pnpm verify-history`.
+5. Run `pnpm db:migrate`, then the tests. If one of them expects an empty `newDetail` in a snapshot, correct the test and never `snapshotOf`.
+6. Test that an entry from before the change still passes `pnpm verify-history`.
 
 A new **section** also changes `SECTIONS` in `src/domain/card.ts`. All sections are required and are part of every snapshot, so this is only simple before the first real approval.
 
