@@ -19,6 +19,8 @@ type Recorded = Readonly<{
   /** Which finding a joined one became part of. That one can have been joined later too. */
   joinedInto: ReadonlyMap<string, string>;
   countFrom: ReadonlyMap<string, string | null>;
+  /** Findings that entries describe in different ways, although no check renamed them. */
+  contradicted: ReadonlySet<string>;
 }>;
 export type RecordedFindings = ReadonlyMap<string, Recorded>;
 
@@ -29,6 +31,7 @@ const NOTHING: Recorded = {
   componentKeys: new Map(),
   joinedInto: new Map(),
   countFrom: new Map(),
+  contradicted: new Set(),
 };
 
 const EVENT_FIELDS = ["id", "findingId", "kind", "answer", "reason", "actorId", "at", "severity", "isExploited"];
@@ -49,9 +52,16 @@ const isAsAdded = (row: typeof findings.$inferSelect): boolean =>
   !row.isMalicious &&
   [row.mergedInto, row.answersCountFrom, row.componentKey].every((value) => value === null);
 
-/** The first value stays. If a later entry says something else, someone changed the finding in between. */
+/** The first value stays. If a later entry says something else, `contradictions` reports it. */
 const withFirst = <T>(known: ReadonlyMap<string, T>, more: readonly (readonly [string, T])[]): ReadonlyMap<string, T> =>
   more.length === 0 ? known : new Map([...more.toReversed(), ...known]);
+
+/** Findings of which these values differ from what is known. Someone changed them in between, even if they look right now. */
+const contradictions = <T>(known: ReadonlyMap<string, T>, more: readonly (readonly [string, T])[]): readonly string[] =>
+  more.filter(([id, value]) => known.has(id) && known.get(id) !== value).map(([id]) => id);
+
+const withContradicted = (known: ReadonlySet<string>, more: readonly string[]): ReadonlySet<string> =>
+  more.length === 0 ? known : new Set([...known, ...more]);
 
 const namesFrom = (changes: readonly Fields[], nameOfChange: (change: Fields) => string) =>
   changes.map((change) => [textOf(change.findingId), nameOfChange(change)] as const);
@@ -63,15 +73,20 @@ const keysFrom = (changes: readonly Fields[]) =>
 const componentIn = (name: string): string => name.slice(name.indexOf(" in "));
 
 /** A new name only counts for a finding that had the right one before. A check never moves a finding to another component. */
-function withNewNames(names: Recorded["names"], changes: readonly Fields[]): Recorded["names"] {
-  if (changes.length === 0) return names;
+function withNewNames(names: Recorded["names"], changes: readonly Fields[]): Pick<Recorded, "names"> & { wrong: readonly string[] } {
+  if (changes.length === 0) return { names, wrong: [] };
   const next = new Map(names);
+  const wrong: string[] = [];
   for (const change of changes) {
     const [id, from, to] = [change.findingId, change.from, change.to].map(textOf);
-    if ((next.get(id) ?? from) !== from) continue;
-    next.set(id, componentIn(from) === componentIn(to) ? to : from);
+    const isRight = (next.get(id) ?? from) === from && componentIn(from) === componentIn(to);
+    if (isRight) next.set(id, to);
+    else {
+      wrong.push(id);
+      if (!next.has(id)) next.set(id, from);
+    }
   }
-  return next;
+  return { names: next, wrong };
 }
 
 /** The latest date from which answers count. It never goes back, even if the check that joined them saw an earlier one. */
@@ -102,11 +117,21 @@ function withJoined(before: Recorded, changes: readonly Fields[]): Recorded {
 
 function withCheck(before: Recorded, content: Fields): Recorded {
   const [joined, renamed, serious] = [content.joined, content.renamed, content.serious].map((list) => listOf(list).map(fieldsOf));
-  const names = withNewNames(withFirst(before.names, namesFrom(joined, ({ about }) => textOf(about))), renamed);
+  // The names in "joined" are from before the check renamed anything, and those in "serious" from afterwards.
+  const joinedNames = namesFrom(joined, ({ about }) => textOf(about));
+  const { names, wrong } = withNewNames(withFirst(before.names, joinedNames), renamed);
+  const seriousNames = namesFrom(serious, (one) => `${textOf(one.vulnerabilityId)} in ${textOf(one.component)}`);
+  const keys = [...keysFrom(joined), ...keysFrom(serious)];
   return {
     ...withJoined(before, joined),
-    names: withFirst(names, namesFrom(serious, (one) => `${textOf(one.vulnerabilityId)} in ${textOf(one.component)}`)),
-    componentKeys: withFirst(before.componentKeys, [...keysFrom(joined), ...keysFrom(serious)]),
+    names: withFirst(names, seriousNames),
+    componentKeys: withFirst(before.componentKeys, keys),
+    contradicted: withContradicted(before.contradicted, [
+      ...contradictions(before.names, joinedNames),
+      ...wrong,
+      ...contradictions(names, seriousNames),
+      ...contradictions(before.componentKeys, keys),
+    ]),
   };
 }
 
@@ -116,11 +141,16 @@ export function withEntry(before: Recorded = NOTHING, { action, actorId, snapsho
   if (action === "check_vulnerabilities") return withCheck(before, content);
   if (EVENT_ACTIONS.includes(action)) {
     const events = listOf(content.events).map(fieldsOf);
+    const [names, keys] = [namesFrom(events, ({ about }) => textOf(about)), keysFrom(events)];
     return {
       ...before,
       events: [...before.events, ...events.map(eventHash)],
-      names: withFirst(before.names, namesFrom(events, ({ about }) => textOf(about))),
-      componentKeys: withFirst(before.componentKeys, keysFrom(events)),
+      names: withFirst(before.names, names),
+      componentKeys: withFirst(before.componentKeys, keys),
+      contradicted: withContradicted(before.contradicted, [
+        ...contradictions(before.names, names),
+        ...contradictions(before.componentKeys, keys),
+      ]),
     };
   }
   if (action !== "add_finding") return before;
@@ -133,7 +163,8 @@ type Compared = Pick<
   "id" | "kind" | "title" | "vulnerabilityId" | "componentKey" | "componentName" | "componentVersion" | "mergedInto" | "answersCountFrom"
 >;
 
-const isAboutTheSame = (row: Compared, { names, componentKeys }: Recorded): boolean =>
+const isAboutTheSame = (row: Compared, { names, componentKeys, contradicted }: Recorded): boolean =>
+  !contradicted.has(row.id) &&
   (names.get(row.id) ?? nameOf(row)) === nameOf(row) &&
   (!componentKeys.has(row.id) || componentKeys.get(row.id) === row.componentKey);
 

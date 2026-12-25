@@ -76,6 +76,10 @@ describe("private packages", () => {
     // The same accent, once as part of the letter and once as a sign of its own.
     expect(isPrivate({ type: "nuget", name: "Cafe\u0301.Tools" }, "Caf\u00e9.*")).toBe(true);
     expect(isPrivate({ type: "nuget", name: "Caf\u00e9.Tools" }, "Cafe\u0301.*")).toBe(true);
+    // Letters whose capital has another length, or is a letter of its own.
+    expect(isPrivate({ type: "nuget", name: "STRA\u1e9eE.Core" }, "Stra\u00dfe.*")).toBe(true);
+    expect(isPrivate({ type: "nuget", name: "\u01f0.Core" }, "J\u030c.*")).toBe(true);
+    expect(isPrivate({ type: "nuget", name: "\u03bf\u03c2.Core" }, "\u039f\u03a3.*")).toBe(true);
     expect(isPrivate({ name: "torch-x" }, "torch")).toBe(false);
     expect(isPrivate({ type: "maven", name: "com.corp.app:lib" }, "com.corp*")).toBe(true);
   });

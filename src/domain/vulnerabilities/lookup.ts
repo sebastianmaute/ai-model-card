@@ -31,9 +31,11 @@ const escaped = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g,
 
 function matches(name: string, pattern: string, type: string): boolean {
   // PyPI treats "a_b", "a.b" and "a-b" as the same package. An accent can be part of a letter or a sign of its own.
-  const same = (text: string) => (type === "pypi" ? text.replaceAll(/[-_.]+/g, "-") : text).normalize("NFC");
+  // Small letters first, and then capitals, because only this makes "ß", "ẞ" and "ss" the same.
+  const same = (text: string) =>
+    (type === "pypi" ? text.replaceAll(/[-_.]+/g, "-") : text).normalize("NFC").toLowerCase().toUpperCase().normalize("NFC");
   const parts = same(pattern).split(/\*+/).map(escaped);
-  return new RegExp(`^${parts.join(".*")}$`, "i").test(same(name));
+  return new RegExp(`^${parts.join(".*")}$`).test(same(name));
 }
 
 /** What to ask a source about a component, or why it cannot be asked. */

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { findings, type CheckSnapshot } from "@/db/schema";
-import { answerFindings } from "@/services/findings";
+import { addFinding, answerFindings } from "@/services/findings";
 import { record } from "@/services/history";
 import { verifyHistory } from "@/services/integrity";
 import { getVersion } from "@/services/registry";
@@ -170,4 +170,36 @@ test("a finding from before component keys were recorded is not reported", async
   expect(await problems()).toEqual([]);
   await osv.check(later(1));
   expect(await problems()).toEqual([]);
+});
+
+test.each([
+  ["component", "component_name = 'numpy'", "component_name = 'torch'"],
+  ["key", "component_key = 'other'", "component_key = $KEY"],
+  ["vulnerability", "vulnerability_id = 'CVE-7'", "vulnerability_id = 'CVE-1'"],
+])("an answer given while a finding had another %s is found, even if it is put back", async (_what, move, back) => {
+  const { owner, versionId } = await makeListed(python("torch"));
+  const osv = await startOsv({ torch: ["CVE-1"] });
+  await osv.check();
+  const [finding] = await findingsOf(versionId);
+  // An answer needs a component that is in the list, so the list gets the wrong key for a moment too.
+  const setKey = (key: string) => tamper(`UPDATE version_components SET key = '${key}'`);
+  await tamper(`UPDATE findings SET ${move}`);
+  if (move.includes("component_key")) await setKey("other");
+  await answerFindings(db, owner, versionId, { findingIds: [finding.id], answer: "not_affected", reason: "Test" });
+  if (move.includes("component_key")) await setKey(finding.componentKey!);
+  await tamper(`UPDATE findings SET ${back.replace("$KEY", `'${finding.componentKey}'`)}`);
+  const expected = [`Version ${versionId} does not match its history: what findings are about.`];
+  expect(await problems()).toEqual(expected);
+  await osv.check(later(1));
+  expect(await problems()).toEqual(expected);
+});
+
+test("an answer given while a finding added by hand had another title is found", async () => {
+  const { owner, versionId } = await makeListed(python("torch"));
+  await addFinding(db, owner, versionId, { title: "Leaks prompts", description: "", severity: "high", url: "" });
+  const [{ id }] = await findingsOf(versionId);
+  await tamper("UPDATE findings SET title = 'Harmless'");
+  await answerFindings(db, owner, versionId, { findingIds: [id], answer: "not_affected", reason: "Test" });
+  await tamper("UPDATE findings SET title = 'Leaks prompts'");
+  expect(await problems()).toEqual([`Version ${versionId} does not match its history: what findings are about.`]);
 });
