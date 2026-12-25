@@ -93,6 +93,7 @@ If something goes wrong, stop the app and restore the backup together with the o
 | "The timestamp was signed with an unexpected certificate" | The service has changed its certificate. Compare the new fingerprint with the one it publishes, and trust it on the **Settings** page. Keep the old one |
 | "The clock of the timestamp service differs too much from ours" | Correct the server's clock. More than 10 minutes are refused |
 | "Some history entries are dated later than now" | The server's clock was wrong earlier. The message says when timestamps are possible again |
+| "The clock of the timestamp service is behind" | Run the command again later. If it happens often, compare the server's clock with another one |
 | "Another check is running" | Wait until the other `pnpm check-vulnerabilities` has ended |
 | "Nothing was changed. Earlier findings stay as they are." | OSV or CISA did not answer completely. Run the command again later |
 | `verify-history` or **Integrity** reports problems | Someone may have changed the database directly. Do not repair anything yet: save the output and a backup, and find out who had access |

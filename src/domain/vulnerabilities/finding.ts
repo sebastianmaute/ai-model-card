@@ -147,11 +147,11 @@ export function mergedCountFrom(
     const answer = events.find(({ id }) => id === latestAnswerId)?.answer;
     return answer ? `${status} ${answer}` : [];
   });
+  const earlier = findings.flatMap(({ facts }) => facts.answersCountFrom ?? []);
   // Answers can be newer than the check, because people work while it asks the source.
   if (new Set(answers).size > 1) {
-    return [now, ...findings.flatMap(({ events }) => events.map(({ at }) => at))].toSorted().at(-1) ?? now;
+    return [now, ...earlier, ...findings.flatMap(({ events }) => events.map(({ at }) => at))].toSorted().at(-1) ?? now;
   }
-  const earlier = findings.flatMap(({ facts }) => facts.answersCountFrom ?? []);
   return earlier.toSorted().at(-1) ?? null;
 }
 

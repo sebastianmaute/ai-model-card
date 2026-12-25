@@ -303,6 +303,12 @@ describe("hostile files", () => {
     expect(quickly(cyclonedx(copies)).components).toHaveLength(1);
   });
 
+  test("an address with 100,000 slashes", () => {
+    const url = `https://nexus.example.com/${"/".repeat(100_000)}a`;
+    const entry = { name: "a", purl: "pkg:npm/a@1", externalReferences: [{ type: "distribution", url }] };
+    expect(quickly(cyclonedx([entry])).components).toHaveLength(1);
+  });
+
   test("wrong types in every field", () => {
     for (const odd of [null, 1, "x", [], {}, [null], [[]], true]) {
       const entry = { name: odd, version: odd, purl: odd, properties: odd, components: odd };

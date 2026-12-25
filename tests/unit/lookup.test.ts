@@ -73,6 +73,9 @@ describe("private packages", () => {
     expect(isPrivate({ type: "npm", name: "@our-company/ui" }, "@OUR-Company/*")).toBe(true);
     expect(isPrivate({ type: "npm", name: "@other/our-company" }, "x", "@our-company/*")).toBe(false);
     expect(isPrivate({ name: "axb" }, "a.b")).toBe(false);
+    // The same accent, once as part of the letter and once as a sign of its own.
+    expect(isPrivate({ type: "nuget", name: "Cafe\u0301.Tools" }, "Caf\u00e9.*")).toBe(true);
+    expect(isPrivate({ type: "nuget", name: "Caf\u00e9.Tools" }, "Cafe\u0301.*")).toBe(true);
     expect(isPrivate({ name: "torch-x" }, "torch")).toBe(false);
     expect(isPrivate({ type: "maven", name: "com.corp.app:lib" }, "com.corp*")).toBe(true);
   });

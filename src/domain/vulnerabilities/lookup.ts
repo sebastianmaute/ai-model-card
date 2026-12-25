@@ -30,8 +30,8 @@ function linuxEcosystem(type: string, release: string | null): string | null {
 const escaped = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 function matches(name: string, pattern: string, type: string): boolean {
-  // PyPI treats "a_b", "a.b" and "a-b" as the same package.
-  const same = (text: string) => (type === "pypi" ? text.replaceAll(/[-_.]+/g, "-") : text);
+  // PyPI treats "a_b", "a.b" and "a-b" as the same package. An accent can be part of a letter or a sign of its own.
+  const same = (text: string) => (type === "pypi" ? text.replaceAll(/[-_.]+/g, "-") : text).normalize("NFC");
   const parts = same(pattern).split(/\*+/).map(escaped);
   return new RegExp(`^${parts.join(".*")}$`, "i").test(same(name));
 }

@@ -46,7 +46,8 @@ type Place = Readonly<{ host: string; path: string }>;
 export function placeOf(address: string): Place | null {
   const url = URL.parse(address.includes("://") ? address : `https://${address}`);
   if (!url || url.host === "") return null;
-  return { host: url.host, path: url.pathname.replace(/\/+$/, "") };
+  // Begins only at the first of several slashes. Otherwise a long row of them takes hours.
+  return { host: url.host, path: url.pathname.replace(/(?<!\/)\/+$/, "") };
 }
 
 function isInside(place: Place, mirror: Place): boolean {

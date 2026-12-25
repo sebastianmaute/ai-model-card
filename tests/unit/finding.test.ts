@@ -150,6 +150,16 @@ describe("findings that turn out to be the same", () => {
     ];
     expect(mergedCountFrom(list, NOW)).toBe(earlier);
   });
+
+  test("never count from an earlier time than before, even if the clock was set back", () => {
+    const later = "2099-01-01T00:00:00.000Z";
+    const list = [
+      { facts: facts({ answersCountFrom: later }), events: [] },
+      { facts: facts(), events: events("affected") },
+      { facts: facts(), events: events("fixed") },
+    ];
+    expect(mergedCountFrom(list, NOW)).toBe(later);
+  });
 });
 
 describe("who", () => {

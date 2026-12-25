@@ -1,5 +1,5 @@
 import { asc, eq, sql } from "drizzle-orm";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { historyAnchors, historyEntries } from "@/db/schema";
 import { GENESIS_HASH, contentHash, linkHash } from "@/domain/chain";
 import { readTimestamp, requestTimestamp } from "@/anchors/rfc3161";
@@ -211,16 +211,19 @@ test("no timestamp is stored while entries are dated later than it, because it c
 });
 
 test("no timestamp is stored that is too early for the entries, even if both clocks are only a little wrong", async () => {
-  const minutes = (count: number) => new Date(Date.now() + count * 60_000);
+  const start = Date.now();
+  const minutes = (count: number) => new Date(start + count * 60_000);
   const answer = await createTimestampService();
   const server = await startServer(async ({ body }) => ({ body: await answer(body, minutes(-6)) }));
   vi.useFakeTimers({ toFake: ["Date"], now: minutes(8) });
-  try {
-    await addHistory();
-  } finally {
-    vi.useRealTimers();
-  }
-  expect(await anchorHead(db, { ...OFF, timestampUrl: server.url })).toMatchObject([{ outcome: "failed" }]);
+  onTestFinished(() => void vi.useRealTimers());
+  await addHistory();
+  // Not the real time, because all tests can run with a shifted clock.
+  vi.setSystemTime(minutes(0));
+  // Our own clock can be right, so the message must not blame it.
+  expect(await anchorHead(db, { ...OFF, timestampUrl: server.url })).toMatchObject([
+    { outcome: "failed", reason: expect.stringContaining("The clock of the timestamp service is behind") },
+  ]);
   expect(await db.select().from(historyAnchors)).toEqual([]);
 });
 

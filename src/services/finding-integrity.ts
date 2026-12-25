@@ -55,8 +55,9 @@ const withFirst = <T>(known: ReadonlyMap<string, T>, more: readonly (readonly [s
 
 const namesFrom = (changes: readonly Fields[], nameOfChange: (change: Fields) => string) =>
   changes.map((change) => [textOf(change.findingId), nameOfChange(change)] as const);
+/** Entries from before keys were recorded do not have any, which says nothing about the finding. */
 const keysFrom = (changes: readonly Fields[]) =>
-  changes.map((change) => [textOf(change.findingId), textOrNull(change.componentKey)] as const);
+  changes.filter((change) => change.componentKey !== undefined).map((change) => [textOf(change.findingId), textOrNull(change.componentKey)] as const);
 
 /** "torch 1.0" of "CVE-1 in torch 1.0" */
 const componentIn = (name: string): string => name.slice(name.indexOf(" in "));
@@ -77,6 +78,14 @@ function withNewNames(names: Recorded["names"], changes: readonly Fields[]): Rec
 const latest = (dates: readonly (string | null | undefined)[]): string | null =>
   dates.filter((date) => typeof date === "string").toSorted().at(-1) ?? null;
 
+/** Whether everything recorded about a finding so far agrees that it belongs to the component of this join. */
+function belongsTo(id: string, { about, componentKey }: Fields, { names, componentKeys }: Recorded): boolean {
+  const [name, key] = [names.get(id), componentKeys.get(id)];
+  const hasOtherKey = key !== undefined && componentKey !== undefined && key !== textOrNull(componentKey);
+  return !hasOtherKey && (name === undefined || componentIn(name) === componentIn(textOf(about)));
+}
+
+/** Leaves out joins across components, so that they are reported. A check only makes them if someone moved a finding. */
 function withJoined(before: Recorded, changes: readonly Fields[]): Recorded {
   if (changes.length === 0) return before;
   const joinedInto = new Map(before.joinedInto);
@@ -84,6 +93,7 @@ function withJoined(before: Recorded, changes: readonly Fields[]): Recorded {
   for (const change of changes) {
     const id = textOf(change.findingId);
     const others = listOf(change.others).map(textOf);
+    if (![id, ...others].every((one) => belongsTo(one, change, before))) continue;
     for (const other of others) joinedInto.set(other, id);
     countFrom.set(id, latest([textOrNull(change.answersCountFrom), ...[id, ...others].map((one) => countFrom.get(one))]));
   }

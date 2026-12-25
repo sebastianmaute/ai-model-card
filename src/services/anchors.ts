@@ -69,10 +69,18 @@ export async function requestFromSigner(
 }
 
 /** Such a proof would be reported as wrong forever, because stored ones cannot be replaced. */
-function refuseFutureEntries({ newestTime }: Head, provenAt: Date): void {
-  if (!isTooEarly(provenAt, newestTime)) return;
+function refuseFutureEntries({ newestTime }: Head): void {
+  if (!isTooEarly(new Date(), newestTime)) return;
   throw new ProofError(
     `Some history entries are dated later than now, so the clock was probably wrong. No timestamp is possible until ${newestTime.toISOString()}.`,
+  );
+}
+
+/** The clock of the service can differ from ours in the other direction. */
+function refuseEarlyProof({ newestTime }: Head, provenAt: Date): void {
+  if (!isTooEarly(provenAt, newestTime)) return;
+  throw new ProofError(
+    `The clock of the timestamp service is behind: it says ${provenAt.toISOString()}, but the newest history entry is from ${newestTime.toISOString()}. Try again later.`,
   );
 }
 
@@ -84,10 +92,9 @@ function servicesOf({ timestampUrl, timestampSigners = null, blockchain }: Ancho
             method: "rfc3161" as const,
             provider: new URL(timestampUrl).hostname,
             request: async (head: Head) => {
-              refuseFutureEntries(head, new Date());
+              refuseFutureEntries(head);
               const proof = await requestFromSigner(timestampUrl, head.hash, timestampSigners);
-              // The clock of the service can differ from ours in the other direction.
-              refuseFutureEntries(head, (await readTimestamp(proof, head.hash)).at);
+              refuseEarlyProof(head, (await readTimestamp(proof, head.hash)).at);
               return proof;
             },
           },

@@ -1,7 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { expect, test } from "vitest";
+import { findings, type CheckSnapshot } from "@/db/schema";
 import { answerFindings } from "@/services/findings";
+import { record } from "@/services/history";
 import { verifyHistory } from "@/services/integrity";
+import { getVersion } from "@/services/registry";
 import { checksOf, findingsOf, makeListed, python, startOsv, statusesOf } from "./finding-helpers";
 import { db } from "./helpers";
 
@@ -127,5 +131,43 @@ test("a joined finding that is later joined again is not reported", async () => 
   osv.data.advisories = { ...osv.data.advisories, "PYSEC-1": { aliases: ["CVE-1"] } };
   await osv.check(later(3));
   expect(await statusesOf(versionId)).toEqual(["CVE-1 affected"]);
+  expect(await problems()).toEqual([]);
+});
+
+test.each(["numpy", "torch"])("findings that were joined across components are found, even if everything else is put back: %s first", async (first) => {
+  const { owner, versionId } = await makeListed(python("torch"), python("numpy"));
+  const osv = await startOsv({ torch: ["CVE-1"], numpy: ["CVE-9"] });
+  await osv.check();
+  const all = await findingsOf(versionId);
+  const [torch, numpy] = ["torch", "numpy"].map((name) => all.find(({ componentName }) => componentName === name)!);
+  await answerFindings(db, owner, versionId, { findingIds: [torch.id], answer: "affected", reason: "Test" });
+  await tamper(`UPDATE findings SET first_seen_at = first_seen_at - interval '1 day' WHERE component_name = '${first}'`);
+  await tamper(`UPDATE findings SET component_key = '${numpy.componentKey}', aliases = '{CVE-9}' WHERE id = '${torch.id}'`);
+  // Otherwise the check adds a new finding for torch, which is in the way of putting the old one back.
+  osv.report({ numpy: ["CVE-9"] });
+  await osv.check(later(1));
+  await tamper(`UPDATE findings SET component_key = '${torch.componentKey}', component_name = 'torch', vulnerability_id = 'CVE-1', aliases = '{}'
+    WHERE id = '${torch.id}'`);
+  expect((await problems()).join()).toContain("joined findings");
+  await osv.check(later(2));
+  expect((await problems()).join()).toContain("joined findings");
+});
+
+test("a finding from before component keys were recorded is not reported", async () => {
+  const { versionId: source } = await makeListed(python("torch"));
+  const osv = await startOsv({ torch: ["CVE-1"] });
+  await osv.check();
+  const [row] = await findingsOf(source);
+  const { versionId } = await makeListed(python("torch"));
+  const { model } = await getVersion(db, versionId);
+  const id = randomUUID();
+  await db.insert(findings).values({ ...row, id, versionId });
+  const { severity, isExploited } = row;
+  const old = { serious: [{ findingId: id, vulnerabilityId: "CVE-1", component: "torch 1.0", severity, isExploited }] };
+  await db.transaction((tx) =>
+    record(tx, { action: "check_vulnerabilities", modelId: model.id, versionId, snapshot: old as unknown as CheckSnapshot }),
+  );
+  expect(await problems()).toEqual([]);
+  await osv.check(later(1));
   expect(await problems()).toEqual([]);
 });
