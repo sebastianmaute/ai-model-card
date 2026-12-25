@@ -69,7 +69,8 @@ Only if the project is hosted on GitHub, which is not decided: `.github/dependab
 src/domain/        errors.ts, card.ts, lifecycle.ts
 src/db/            schema.ts, auth-schema.ts, client.ts
 src/services/      history.ts, users.ts, registry.ts, workflow.ts, queries.ts
-src/exports/       data.ts, markdown.ts, json.ts, pdf.ts
+src/exports/       data.ts, markdown.ts, json.ts, pdf.ts, cyclonedx.ts, spdx.ts, evidence.ts
+src/anchors/       rfc3161.ts, opentimestamps.ts
 src/lib/           env.ts, auth.ts, auth-client.ts, actor.ts, action-result.ts, dates.ts
 src/app/           login/, account/, users/, models/, versions/, review/, page.tsx
 src/app/api/auth/[...all]/route.ts
@@ -109,7 +110,7 @@ type DbOrTx = Db | Tx;
   - `canManage(actor: Actor, ownerId: string): boolean`
   - `effectiveStatus(status: StoredStatus, expiresOn: string | null, today: string): Status`
 
-- [ ] **Step 1:** Run `git init`. Scaffold with `pnpm create next-app` in a temporary sibling folder (App Router, TypeScript, Tailwind, ESLint, `src/`, alias `@/*`, `--disable-git`), then move the files here so that `docs/` is kept. Delete the generated `AGENTS.md` and `CLAUDE.md`; Task 11 writes the latter. Add Vitest with `@vitest/coverage-v8`. Scripts: `test:unit`, `test:int`, `test:e2e`, `typecheck` (`tsc --noEmit`), `lint`, and `check`, which runs lint, typecheck, unit and integration tests at the same time and fails if any of them fails. Adapt `eslint.config.mjs` and the test clock as listed under Reuse. All timestamps come from the app's clock, not the database's `now()`, so that the shifted clock applies everywhere. `pnpm build` must exit 0.
+- [ ] **Step 1:** Run `git init`. Scaffold with `pnpm create next-app` in a temporary sibling folder (App Router, TypeScript, Tailwind, ESLint, `src/`, alias `@/*`, `--disable-git`), then move the files here so that `docs/` is kept. Delete the generated `AGENTS.md` and `CLAUDE.md`; Task 15 writes the latter. Add Vitest with `@vitest/coverage-v8`. Scripts: `test:unit`, `test:int`, `test:e2e`, `typecheck` (`tsc --noEmit`), `lint`, and `check`, which runs lint, typecheck, unit and integration tests at the same time and fails if any of them fails. Adapt `eslint.config.mjs` and the test clock as listed under Reuse. All timestamps come from the app's clock, not the database's `now()`, so that the shifted clock applies everywhere. `pnpm build` must exit 0.
 - [ ] **Step 2: Write the failing tests**
 
 ```ts
@@ -482,14 +483,154 @@ test.each(["<script>alert(1)</script>", "[x](javascript:alert(1))", '<img src=x 
 - [ ] **Step 4:** Re-run; expect all to pass. Download one PDF from a production build and check that it is readable.
 - [ ] **Step 5:** Commit: `feat: add Markdown, JSON and PDF exports`.
 
-### Task 11: Full journey and documentation
+### Task 11: AI-BOM details and exports
+
+Added on 2026-12-24 at the user's request.
+
+**Files:**
+- Create: `src/domain/details.ts`, `src/exports/{cyclonedx,spdx}.ts`, a migration, `tests/schemas/` with the official schemas and their source addresses
+- Modify: `src/db/schema.ts`, `src/services/registry.ts`, `src/components/card-form.tsx`, the version page and history page, the export route
+- Test: `tests/unit/details.test.ts`, `tests/unit/bom.test.ts`, additions to `registry.test.ts`, `versions.spec.ts` and `export-route.test.ts`
+
+**Interfaces:**
+- Produces: `type Details = Readonly<{ license; baseModel; datasets; downloadUrl; sha256; logLocation: string; logRetentionMonths: number | null }>` (empty text means not given); `emptyDetails`; `parseDatasets(text: string): readonly Readonly<{ name: string; url: string | null }>[]`
+- `saveCard` input and `VersionDetail` gain `details`; `CardSnapshot` gains the same fields
+- Produces: `toCycloneDx(d: ExportData): string`, `toSpdx(d: ExportData): string`; export formats `cyclonedx` and `spdx`
+
+- [ ] **Step 1: Write the failing tests**
+
+| Test | Assertion |
+|---|---|
+| `datasets are read line by line` | `Mail 2025 https://x.test/d` gives name and address; a line without an address gives `url: null`; blank lines are ignored |
+| `details are checked` | a download address other than `http(s)`, a hash that is not 64 hex digits, and a retention below 1 are refused with their field names; everything may be empty |
+| `details are copied and in the snapshot` | a new version has them; the submit entry contains them |
+| `both exports are valid` | an empty, a full, an expired and a third-party version pass the official schema in both formats |
+| `exports contain the details` | licence, base model, datasets, hash, conditions, status and expiry can be found in both |
+| `form saves details` | the values appear on the card page, which passes `expectAccessible` |
+
+- [ ] **Step 2:** Run the tests; expect failures. **Step 3:** Implement. **Step 4:** Re-run; expect all to pass.
+- [ ] **Step 5:** Commit: `feat: add CycloneDX and SPDX exports`.
+
+### Task 12: Hash chain
+
+**Files:**
+- Create: `src/domain/chain.ts`, `src/services/integrity.ts`, `scripts/verify-history.ts`, `src/app/(app)/integrity/page.tsx`, a migration
+- Modify: `src/db/schema.ts`, `src/services/history.ts`, `src/services/workflow.ts`
+- Test: `tests/unit/chain.test.ts`, `tests/integration/integrity.test.ts`, `tests/e2e/integrity.spec.ts`
+
+**Interfaces:**
+- `historyEntries` gains `prevHash` (unique) and `hash`. `seq` is no longer an identity column: `record` takes a transaction-level advisory lock, reads the last entry and uses the next number, so numbers have no gaps. `record` must be the last statement of its transaction, so that the lock is held briefly and cannot deadlock.
+- Produces: `GENESIS_HASH`; `contentHash(content: EntryContent): string`, SHA-256 of canonical JSON (sorted keys, times as ISO text); `linkHash(prevHash: string, contentHash: string): string`; `type ChainLink = Readonly<{ seq: number; contentHash: string; prevHash: string; hash: string }>`; `findBreak(links: readonly ChainLink[], after: { seq: number; hash: string }): string | null`
+- Produces: `verifyHistory(db: Db): Promise<{ entries: number; headHash: string; problems: readonly string[] }>`, which reads in batches; `pnpm verify-history`, which exits with 1 on problems
+- The snapshot of an approval also contains `expiresOn`, because the approval date limit would otherwise not be protected.
+
+- [ ] **Step 1: Write the failing tests**
+
+| Test | Assertion |
+|---|---|
+| `hash does not depend on key order` | the same content with other key order gives the same hash; any changed value gives another |
+| `chain is intact after normal use` | a full workflow and account changes give no problems and gapless numbers |
+| `simultaneous entries form one chain` | 20 actions at once: no problems, 20 more entries |
+| `tampering is found` | with triggers off, each of these as the owner account is reported: a changed reason, a changed snapshot, a deleted entry in the middle, two swapped entries |
+| `state that does not match history is found` | a changed status, card, condition, approver or expiry date of a version is reported by its id |
+| e2e: `integrity page` | shows the result to admins and approvers, not to viewers; passes `expectAccessible` |
+
+- [ ] **Step 2:** Run; expect failures. **Step 3:** Implement. **Step 4:** Re-run; expect all to pass.
+- [ ] **Step 5:** Commit: `feat: add hash chain over the history`.
+
+### Task 13: Outside proofs
+
+**Files:**
+- Create: `src/anchors/{rfc3161,opentimestamps}.ts`, `src/services/anchors.ts`, `scripts/anchor-history.ts`, a migration with `history_anchors` (`seq`, `hash`, `method`, `provider`, `proof`, `createdAt`; read and insert only, same triggers as the history)
+- Test: `tests/unit/{rfc3161,opentimestamps}.test.ts`, `tests/integration/anchors.test.ts`, with local test servers
+
+**Interfaces:**
+- Settings, all optional: `TIMESTAMP_URL` (RFC 3161 service), `BLOCKCHAIN_ANCHORING=opentimestamps`
+- Produces: `requestTimestamp(url: string, hash: string): Promise<Buffer>` and `readTimestamp(token: Buffer, hash: string)`, which checks that the token is for this hash and correctly signed, and returns time and signer; `requestOts(hash: string, calendars): Promise<Buffer>`, `upgradeOts(proof: Buffer)` and `readOts(proof: Buffer, hash: string)`, which returns the pending calendars and Bitcoin block heights. Proofs are stored in the standard `.tsr` and `.ots` formats, so that other tools can check them.
+- Produces: `anchorHead(db: Db, settings): Promise<...>`; `pnpm anchor-history`
+
+- [ ] **Step 1: Write the failing tests**
+
+| Test | Assertion |
+|---|---|
+| `nothing is sent by default` | without settings, no request is made and the command says so |
+| `only the hash is sent` | the test server receives no other data from the registry |
+| `timestamp is stored and readable` | time and signer are shown |
+| `wrong or damaged timestamps are refused` | a token for another hash, with a changed byte or an error status is not stored |
+| `one proof per state` | running twice without new history sends one request |
+| `one failing service does not stop the other` | the other proof is stored, and the exit code is 1 |
+| `blockchain proof is completed later` | a pending proof is upgraded on a later run and stored as a new row |
+| `rewritten history is found` | a chain recalculated completely after an anchor is reported by `verifyHistory` |
+
+- [ ] **Step 2:** Run; expect failures. **Step 3:** Implement. **Step 4:** Re-run; expect all to pass. Then try each real service once with a random hash.
+- [ ] **Step 5:** Commit: `feat: add optional timestamps and blockchain anchoring`.
+
+### Task 14: Signed evidence package and checking tool
+
+**Files:**
+- Create: `src/evidence/{format,check,signing}.ts`, `src/services/evidence.ts`, `src/domain/version-state.ts` (moved out of `integrity.ts`), `src/app/(app)/versions/[id]/evidence/route.ts` (`POST`), `scripts/create-signing-key.ts`, `tools/verify-evidence.ts`, built into the single file `dist/verify-evidence.mjs`
+- Test: `tests/unit/evidence.test.ts`, `tests/integration/evidence.test.ts`
+
+**Interfaces:**
+- Setting, optional: `EVIDENCE_KEY_FILE`. Without it, the app offers no evidence packages.
+- `pnpm create-signing-key` writes a new ECDSA P-256 key to that file, never overwrites one, and prints only the public key's fingerprint
+- Produces: `createEvidence(db: Db, actor: Actor, versionId: string): Promise<EvidenceFile>`, which records `export_evidence` first; `checkEvidence(file: unknown, options: { fingerprint?: string }): Promise<readonly Finding[]>`
+- The file is a DSSE envelope with an in-toto Statement v1. Subjects are the model file (if its hash is known) and the card.
+- `node verify-evidence.mjs FILE [--key FINGERPRINT]` prints each check in plain words, and what it cannot prove; exit code 0 only if everything passed
+
+- [ ] **Step 1: Write the failing tests**
+
+| Test | Assertion |
+|---|---|
+| `real package passes` | signature, chain, history of the version and timestamps |
+| `any change is found` | changed condition, reason, name, chain link or signature each fail |
+| `re-signed package needs the right key` | a package changed and signed with another key fails with `--key`; without `--key`, the tool says that the key was not checked |
+| `nothing about others is included` | names, ids and texts of other models and accounts are absent |
+| `download is in the history` | who and when; also contained in the package itself |
+| `no key, no package` | the button is absent and the route returns 404 |
+| `tool runs alone` | the built file works in an empty folder without `node_modules` |
+
+- [ ] **Step 2:** Run; expect failures. **Step 3:** Implement. **Step 4:** Re-run; expect all to pass.
+- [ ] **Step 5:** Commit: `feat: add signed evidence packages and checking tool`.
+
+### Task 16: Certificates for evidence packages (built after Task 15)
+
+**Files:**
+- Create: `src/evidence/certificate.ts` (reading and checking), `src/evidence/findings.ts` (moved out of `check.ts`), `tests/certificate-authority.ts`
+- Modify: `src/evidence/{format,signing,check}.ts`, `src/anchors/rfc3161.ts` (timestamps for bytes), `src/lib/{env,evidence-key}.ts`, `src/services/evidence.ts`, the evidence route, `tools/verify-evidence.ts`, `README.md`, `.env.example`
+- Test: `tests/integration/certificates.test.ts`, `tests/unit/evidence-key.test.ts`
+
+**Interfaces:**
+- Setting, optional: `EVIDENCE_CERTIFICATE_FILE`, a PEM file with the certificate for the signing key first, then any intermediate certificates
+- Produces: `Signer = { key, certificates, timestamp: ((signature: Buffer) => Promise<Buffer>) | null }`, used by `createEvidence(db, actor, versionId, signer)`
+- The signature in the envelope gets the optional fields `certificate`, `intermediates` and `timestamps` (type `tsp`), as in-toto's Witness writes them
+- `node verify-evidence.mjs FILE --ca CA.pem --signer NAME` instead of, or together with, `--key`
+
+- [x] **Step 1: Write the failing tests**
+
+| Test | Assertion |
+|---|---|
+| `certificate from the company CA identifies the signer` | passes with `--ca` and `--signer`, also through an intermediate CA |
+| `wrong CA, wrong name or no certificate` | each fails; `--ca` without a name does not count as checked |
+| `certificate of another key` | fails, even without `--ca` |
+| `genuine certificate hidden among the intermediates` | fails |
+| `issuer that is not a CA, or exceeds its path length` | fails |
+| `expired certificate` | fails, unless a timestamp with an expected certificate shows that the signature is older |
+| `timestamp of another signature` | fails |
+| `timestamp service not reachable` | the package is still made, without a timestamp |
+| `expired or wrong certificate in the app` | clear message, no package |
+
+- [x] **Step 2:** Run; expect failures. **Step 3:** Implement. **Step 4:** Re-run; expect all to pass.
+- [x] **Step 5:** Commit: `feat: support company certificates for evidence packages`.
+
+### Task 15: Full journey and documentation
 
 **Files:**
 - Create: `tests/e2e/journey.spec.ts`, `README.md`, `CLAUDE.md`
 
 - [ ] **Step 1: Write the journey test.** An admin creates an owner and an approver. The owner creates a model, fills in the card and submits it. The approver approves it with the condition `internal data only`. A viewer finds it on `/`, and the JSON export contains the condition. The history shows `create`, `edit`, `submit`, `approve` in order.
 - [ ] **Step 2:** Run `pnpm check`, `pnpm test:e2e`, the coverage report, and the unit and integration tests with `VITEST_CLOCK_OFFSET_DAYS=400`; expect all to pass with at least 80% coverage. If the journey fails, fix the application rather than the test.
-- [ ] **Step 3:** Write `README.md`: PostgreSQL setup, `.env`, migrations, first admin, running in development and production, HTTPS, the reverse proxy (it must set or append `X-Forwarded-For`, be listed in `TRUSTED_PROXIES`, and be the only way to reach the app, or the login limit can be bypassed), backups, Next.js security updates, and the known limits stated in the spec. In production, `modelcard_owner` should not have `CREATEDB`.
+- [ ] **Step 3:** Write `README.md`: PostgreSQL setup, `.env`, migrations, first admin, running in development and production, HTTPS, the reverse proxy (it must set or append `X-Forwarded-For`, be listed in `TRUSTED_PROXIES`, and be the only way to reach the app, or the login limit can be bypassed), backups (including the signing key), scheduling the outside proofs, checking evidence, keeping records under the EU AI Act, Next.js security updates, and the known limits stated in the spec. In production, `modelcard_owner` should not have `CREATEDB`.
 - [ ] **Step 4:** Write `CLAUDE.md` with the standard prefix from `/init`, the commands (including how to run a single test), the layering, and the rules that span several files: computed expiry, history in the same transaction, approver eligibility, `requireActor()` everywhere, and why the Better Auth admin plugin is not used.
 - [ ] **Step 5:** Follow the README from an empty database in a real browser, and fix anything that differs.
 - [ ] **Step 6:** Commit: `docs: add README, CLAUDE.md and full journey test`.

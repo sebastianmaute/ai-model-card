@@ -1,0 +1,13 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "example/serving",
+  "creationInfo": { "creators": ["Organization: aquasecurity", "Tool: trivy-0.58.0"], "created": "2026-12-01T00:00:00Z" },
+  "packages": [
+    { "SPDXID": "SPDXRef-Root", "name": "example/serving", "downloadLocation": "NONE" },
+    { "SPDXID": "SPDXRef-A", "name": "libssl3", "versionInfo": "3.0.11-1~deb12u2", "downloadLocation": "NONE", "sourceInfo": "built package from: openssl 3.0.11-1~deb12u2", "externalRefs": [{ "referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:deb/debian/libssl3@3.0.11-1~deb12u2?arch=amd64&distro=debian-12.4" }] },
+    { "SPDXID": "SPDXRef-B", "name": "libcrypto3", "versionInfo": "3.1.4-r5", "downloadLocation": "NONE", "sourceInfo": "built package from: openssl 3.1.4-r5", "externalRefs": [{ "referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:apk/alpine/libcrypto3@3.1.4-r5?arch=x86_64&distro=3.18.5" }] }
+  ],
+  "relationships": [{ "spdxElementId": "SPDXRef-DOCUMENT", "relatedSpdxElement": "SPDXRef-Root", "relationshipType": "DESCRIBES" }]
+}

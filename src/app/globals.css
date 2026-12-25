@@ -1,0 +1,122 @@
+/* Light colours adapted from AI PM Cockpit 1.23.1, src/app/globals.css. */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Tailwind reads every file for class names, and text in the plans can break the build. */
+@source not "../../docs/superpowers";
+
+/* No page sets this class. It keeps the dark styles of shadcn/ui switched off. */
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  /* For text use only --foreground, --ui-dark-blue, the -strong colours and
+     --muted-foreground: they reach 4.5:1 on all three backgrounds. */
+  --background: #f6f8fa;
+  --foreground: #15212e;
+  --surface: #ffffff;
+  --surface-muted: #eef2f6;
+  --line: #dbe2ea;
+  --muted-foreground: #4f5f6f;
+  --ui-dark-blue: #153a5c;
+  --ui-medium-grey: #7d8a97;
+  --ui-blue: #2f6f9e;
+  --ui-green-strong: #1a7870;
+  --ui-pink-strong: #a53f64;
+  --ui-purple-strong: #514a8f;
+
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface);
+  --popover-foreground: var(--foreground);
+  --primary: var(--ui-dark-blue);
+  --primary-foreground: #ffffff;
+  --secondary: var(--surface-muted);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--surface-muted);
+  --accent: var(--surface-muted);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--ui-pink-strong);
+  --border: var(--line);
+  --input: var(--ui-medium-grey);
+  --ring: var(--ui-blue);
+  --radius: 0.5rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--ui-green-strong);
+  --color-notice: var(--ui-purple-strong);
+  --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  --font-heading: var(--font-sans);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  /* Names can be one long word, which must not stretch the page. */
+  h1,
+  dd {
+    @apply wrap-anywhere;
+  }
+}
+
+/* Card text written in Markdown. Tailwind removes the browser's own styles for these elements. */
+@layer components {
+  .markdown {
+    @apply flex flex-col gap-3 leading-relaxed wrap-anywhere;
+  }
+  .markdown :is(h3, h4, h5, h6) {
+    @apply font-semibold;
+  }
+  .markdown a {
+    @apply text-primary underline underline-offset-4;
+  }
+  .markdown ul {
+    @apply list-disc pl-6;
+  }
+  .markdown ol {
+    @apply list-decimal pl-6;
+  }
+  .markdown blockquote {
+    @apply border-l-4 pl-4 text-muted-foreground;
+  }
+  .markdown code {
+    @apply rounded-sm bg-muted px-1 font-mono text-sm;
+  }
+  .markdown pre {
+    @apply rounded-md bg-muted p-3 whitespace-pre-wrap;
+  }
+  .markdown :is(th, td) {
+    @apply border px-3 py-1 text-left;
+  }
+}

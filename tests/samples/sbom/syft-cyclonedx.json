@@ -1,0 +1,17 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "tools": { "components": [{ "type": "application", "author": "anchore", "name": "syft", "version": "1.18.0" }] },
+    "component": { "bom-ref": "root", "type": "container", "name": "example/serving", "version": "1" }
+  },
+  "components": [
+    { "bom-ref": "a", "type": "library", "name": "libssl3", "version": "3.0.11-1~deb12u2", "purl": "pkg:deb/debian/libssl3@3.0.11-1~deb12u2?arch=amd64&distro=debian-12&upstream=openssl" },
+    { "bom-ref": "b", "type": "library", "name": "bash", "version": "5.2.15-2+b2", "purl": "pkg:deb/debian/bash@5.2.15-2%2Bb2?arch=amd64&distro=debian-12&upstream=bash%405.2.15-2" },
+    { "bom-ref": "c", "type": "library", "name": "apt", "version": "2.6.1", "purl": "pkg:deb/debian/apt@2.6.1?arch=amd64&distro=debian-12" },
+    { "bom-ref": "d", "type": "library", "name": "torch", "version": "2.5.0", "purl": "pkg:pypi/torch@2.5.0" },
+    { "bom-ref": "os", "type": "operating-system", "name": "debian", "version": "12" }
+  ]
+}

@@ -1,0 +1,3 @@
+ALTER TABLE "history_entries" DROP CONSTRAINT "history_entries_has_subject";--> statement-breakpoint
+CREATE INDEX "history_entries_settings" ON "history_entries" USING btree ("seq") WHERE "history_entries"."action" = 'change_settings';--> statement-breakpoint
+ALTER TABLE "history_entries" ADD CONSTRAINT "history_entries_has_subject" CHECK ("history_entries"."model_id" IS NOT NULL OR "history_entries"."subject_user_id" IS NOT NULL OR "history_entries"."action" = 'change_settings');

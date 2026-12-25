@@ -103,14 +103,37 @@ A user has exactly one role **(call)**, so an admin cannot approve. All pages re
 
 Each action on a model or an account records who, when, what, and any reason or conditions. Submissions and approvals also store a snapshot of the card. Passwords are never recorded. The app's database account may only read and add entries, and triggers also block updates, deletes and truncation. A database administrator could still disable these protections.
 
+### Model details for AI bills of materials
+
+Requested by the user on 2026-12-24, together with both export formats. Every version has optional details next to its card: licence, base model, datasets (one per line, each with an optional address), download address, SHA-256 hash of the model file, and where the logs of the running system are kept and for how many months. They are edited with the card, copied to new versions, and part of every snapshot.
+
+- **CycloneDX ML-BOM** (JSON) and **SPDX 3.0 with the AI profile** (JSON-LD) are further export formats. Both are checked against the official schemas in tests.
+- Approval status, conditions and expiry have no field in either format, so they are written as named properties (CycloneDX) and annotations (SPDX) **(call)**.
+- The form mentions that the EU AI Act asks for at least six months of logs for high-risk systems, but does not enforce it, because the app does not decide which law applies **(call)**.
+
+### Evidence that can be checked independently
+
+Requested by the user on 2026-12-24. The aim is that an auditor can check an approval without trusting the app or its administrators.
+
+- **Hash chain:** every history entry contains a hash of its content and of the entry before it. Changing, removing or inserting an entry later breaks the chain. An integrity page (admins and approvers) and a command check the whole chain, and also that each version still matches its history **(call)**.
+- **Trusted timestamps (optional):** a command, meant to run daily, has an RFC 3161 service timestamp the newest hash. Without a copy outside the database, an administrator could recalculate the whole chain.
+- **Blockchain (optional, off by default):** the same command can anchor the newest hash in the Bitcoin blockchain through OpenTimestamps **(call: which service)**. It needs no wallet or coins.
+- Only a hash leaves the network, and only if one of these is switched on. The web app itself makes no outgoing connections, with one exception: timestamps for certificate signatures, see below.
+- **Evidence package:** one file per version with its details, complete history, chain and proofs, written as an in-toto statement in a DSSE envelope and signed with the app's ECDSA P-256 key **(call: format and key type)**. Other supply-chain tools can read this format, and the statement names the SHA-256 hash of the model file if it is known. History entries of other models and accounts appear only as hashes. Each download is recorded in the history, as ISO/IEC 27037 and NIST SP 800-86 suggest for a chain of custody.
+- **Certificates (optional, requested by the user on 2026-12-24):** the signing key can have an X.509 certificate from the company's own CA. The package then contains it, and an auditor who trusts that CA can check the signer by name instead of by fingerprint. The auditor must give the expected name too, because a CA certifies many services **(call)**. If a timestamp service is also configured, the app has the signature timestamped when the package is made, so that it can still be checked after the certificate has expired. Without a certificate, nothing changes. The tool works offline, so it cannot see whether a certificate was revoked, and says so.
+- **Checking tool:** a single file that runs with Node.js, without the app, its database or a connection.
+- **What it does not prove:** the signature shows that the app issued the package, not that a certain person approved. Personal signatures need single sign-on first. The app does not claim conformity with the EU AI Act, ISO/IEC 27037 or NIST SP 800-86.
+- **Known limit:** because history cannot be changed, personal data in it (names by reference, and free text in reasons and conditions) cannot be erased individually.
+
 ### Pages
 
 - **Registry:** searchable by name, owner and provider; filters for status, risk and origin; opens on approved versions.
 - **Model page:** its versions, with status and conditions shown prominently.
-- **Card:** view, edit (Draft only), history, and export as Markdown, PDF and JSON. Exports include status, conditions, approver and expiry.
+- **Card:** view, edit (Draft only), history, and export as Markdown, PDF, JSON, CycloneDX and SPDX, and as a signed evidence package. Exports include status, conditions, approver and expiry.
 - **Review queue:** versions awaiting a decision.
 - **Users:** admin only; includes the history of account changes.
 - **Account:** change your own password.
+- **Integrity:** result of the history check and the list of outside proofs; admins and approvers only.
 
 ## Technical choices
 
@@ -145,4 +168,6 @@ Visual styling, page layout, module boundaries within the layering above, and ex
 
 - Every status change, permission and approval restriction above has an automated test, including attempts that must be refused.
 - An end-to-end test covers create, submit, approve, find in the registry and export.
+- Both AI-BOM exports are valid against their official schemas.
+- The checking tool accepts a real evidence package, and refuses it after any change to the package or, given an outside proof, to the history behind it.
 - Test coverage is at least 80%.
