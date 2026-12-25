@@ -2,3 +2,6 @@ allowBuilds:
   esbuild: false
   sharp: false
   unrs-resolver: false
+overrides:
+  # drizzle-kit brings an esbuild with a known vulnerability (GHSA-67mh-4wv8-2f99).
+  "@esbuild-kit/core-utils>esbuild": 0.28.2
