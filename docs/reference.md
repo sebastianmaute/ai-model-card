@@ -32,12 +32,13 @@
 
 | Command | Contacts outside services | Exit code 1 means |
 |---|---|---|
+| `pnpm build`, `pnpm start` | no | The app was not built, or did not start |
 | `pnpm db:migrate` | no | A migration failed |
 | `pnpm create-admin` | no | No account was created |
 | `pnpm create-signing-key` | no | No key was created, for example because the file exists |
 | `pnpm verify-history [ENTRY]` | no | The history has problems |
 | `pnpm anchor-history` | timestamp service, OpenTimestamps | A proof failed, or the history has problems |
-| `pnpm check-vulnerabilities [--osv ADDRESS] [--cisa ADDRESS]` | OSV, CISA | A source failed, and nothing was changed |
+| `pnpm check-vulnerabilities [--osv ADDRESS] [--cisa ADDRESS]` | OSV, CISA | The check did not finish. If a source failed or another check is running, nothing was changed. After a database error, some versions can already have new results |
 | `pnpm build:tool` | no | `dist/verify-evidence.mjs` was not built |
 
 `ENTRY` is the newest entry from saved output, such as `12:ab34…`. The two addresses are only for mirrors. [Contributing](../CONTRIBUTING.md) lists the commands for development.
@@ -125,17 +126,27 @@ A [DSSE](https://github.com/secure-systems-lab/dsse) envelope with an [in-toto](
 | `signatures[]` | `sig`, `keyid`, and optionally `certificate`, `intermediates` and `timestamps` for the signature |
 | `subject[]` | SHA-256 of the model file, if known, and of the card |
 | `predicateType` | `urn:model-card-registry:evidence:v1` |
-| `predicate.version` | Status, approval and the card as it was submitted |
+| `predicate.issuedAt` | When the package was made |
+| `predicate.publicKey` | The key that signed. It proves nothing alone: compare its fingerprint |
+| `predicate.version` | Status, approval, and the card in `snapshot`: as it was submitted, or as it is now for a draft |
 | `predicate.components` | The complete component list, if there is one |
 | `predicate.people` | IDs and names of those involved |
 | `predicate.chain` | The content hash of **every** history entry, also about other models |
 | `predicate.entries` | The complete entries of this version |
 | `predicate.proofs` | `.tsr` and `.ots` files as Base64 |
 
+**Canonical JSON** has sorted keys and no spaces. Fields that are not set are left out, and `null` stays. All hashes are SHA-256 of UTF-8 text, written as 64 hexadecimal characters.
+
+| Hash | Of what |
+|---|---|
+| Card (`subject`) | `predicate.version.snapshot` as canonical JSON |
+| Component list (`snapshot.components.hash`) | Each component as canonical JSON, then the sorted list of these texts as canonical JSON |
+| `keyid`, fingerprints of keys | The public key in DER format (SPKI) |
+
 To calculate the chain:
 
-1. Content hash: SHA-256 of the entry as JSON with sorted keys and without spaces. Fields that are not set are left out, and `null` stays.
-2. Link hash: SHA-256 of the previous link hash followed by the content hash, both as 64 hexadecimal characters. The first entry continues 64 zeros.
+1. Content hash: the entry as canonical JSON.
+2. Link hash: The previous link hash followed by the content hash, as one text. The first entry continues 64 zeros.
 3. Outside proofs are about the 64 characters of a link hash as text.
 
 ## Limits

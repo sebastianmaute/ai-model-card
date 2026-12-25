@@ -103,8 +103,10 @@ Whether vulnerabilities are checked is decided by whoever runs the app. [Vulnera
 | … known vulnerabilities | The owner has answered "Affected" |
 | … answers wait for confirmation | An approver has to agree |
 | … findings changed since their answers | They became worse. Look at the answer again |
+| … less serious findings unanswered | They need no answer, but the version is not called clean until they have one |
 | … components could not be checked | For these, nobody knows. The **Components** page says why |
 | Check out of date, Not checked for vulnerabilities yet, Vulnerability checks are switched off, No components listed | **This is not good news.** Nobody has looked |
+| Rejected and retired versions are not checked | They must not be used anyway |
 
 ### Answer findings (owners, admins)
 

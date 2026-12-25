@@ -58,7 +58,7 @@ The tests create their own databases `modelcard_test_1` to `modelcard_test_8` an
 | [Codemaps](docs/codemaps/README.md) | A file is added, renamed or removed |
 | [Architecture](docs/architecture.md) | Parts or their relations change |
 
-`tests/unit/docs.test.ts` finds broken links, files missing from the codemaps, and settings and commands missing from the documents.
+`tests/unit/docs.test.ts` finds broken links, files missing from the codemaps, settings missing from the reference, and commands missing from the tables in the reference and in this document.
 
 ## Release a version
 

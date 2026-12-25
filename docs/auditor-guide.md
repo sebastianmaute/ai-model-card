@@ -40,8 +40,8 @@ Each line starts with `OK`, `FAILED` or `NOTE`. **Read the notes:** they contain
 | The tool checks | So you know |
 |---|---|
 | The signature | The package was not changed after the registry issued it |
-| The place of each entry in the chain | No entry of this version was changed or removed without changing the whole chain |
-| The rules | Nobody decided about a version that they had worked on |
+| The place of each entry in the chain | No included entry was changed without changing the whole chain |
+| The rules | According to the included entries, nobody decided about a version that they had worked on |
 | Card, status and approval against the history | The approval applies to exactly this card |
 | The component list | It is the one that belongs to the approved card |
 | Timestamps | The history already existed at that time, according to an independent service |
@@ -62,7 +62,7 @@ If the hashes differ, the approval is about another file. If the package names n
 | Message | Possible reason |
 |---|---|
 | It was signed with another key | A wrong fingerprint, a replaced key, or a forgery. Ask the operator |
-| Entry … has no timestamp from an expected certificate | The package was downloaded right after the approval. Ask for a new one the next day |
+| Entry … has no timestamp from an expected certificate | The package was downloaded right after the approval: ask for a new one the next day. Or the registry uses no timestamp service, or another one: ask the operator |
 | This is not an evidence package | A wrong or damaged file, or a tool that is older than the package |
 | Any other | Treat the package as unreliable, and ask the operator for an explanation |
 

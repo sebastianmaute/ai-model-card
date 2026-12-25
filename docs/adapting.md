@@ -12,7 +12,13 @@ Existing history entries and evidence packages are checked with the current code
 | `canonicalJson`, `linkHash` | `src/domain/chain.ts` | Calculate the hashes |
 | `snapshotOf` | `src/services/snapshot.ts` | Is compared with the snapshots of past approvals |
 | `componentListHash` | `src/domain/vulnerabilities/component.ts` | Protects approved component lists |
-| Names of statuses and actions | `src/domain/lifecycle.ts` | Are stored in old entries |
+| `componentKey` | `src/domain/vulnerabilities/component.ts` | Is stored in findings and in old entries |
+| Names of statuses, actions and roles | `src/domain/lifecycle.ts` | Are stored in old entries. You can change what people see in `src/lib/labels.ts` |
+| `isSerious`, `stateOf`, the order of severities | `src/domain/vulnerabilities/finding.ts` | The status of every stored finding is calculated again |
+| `nameOf` | `src/services/finding-rows.ts` | Old entries contain these names |
+| `EVENT_FIELDS`, `ADDED_FIELDS` | `src/services/finding-integrity.ts` | Decide what is compared about answers |
+| The form of settings | `src/services/settings.ts` | Old settings must stay readable |
+| Fields of evidence packages | `src/evidence/format.ts` | Old packages must stay readable. For another form, raise the number in `PREDICATE_TYPE` and keep the old one readable |
 
 You can add an optional field if it is **left out** while it is empty, so that old snapshots stay the same. Look at how `components` is handled in `snapshotOf`.
 
@@ -76,7 +82,13 @@ Easier than a new section, because details are optional.
 
 1. Add it to `Details` in `src/domain/details.ts` and to `src/db/schema.ts`, then run `pnpm db:generate --name NAME`.
 2. Add it to the input check and `detailsOf` in `src/services/registry.ts`.
-3. Add it to `snapshotOf`, but **only while it is not empty**. Otherwise all earlier approvals are reported as changed.
+3. Change `snapshotOf` so that the field is **missing while it is empty**. It copies all details with `...version.details`, so without this step the empty field gets into every snapshot, and all earlier approvals are reported as changed. Take it out first, and add it back only with a value:
+
+   ```ts
+   const { newDetail, ...details } = version.details;
+   return { ...version.card, ...details, ...(newDetail ? { newDetail } : {}), /* the rest as before */ };
+   ```
+
 4. Add it to `src/lib/detail-rows.ts` and `src/components/details-fields.tsx`, and to the exports.
 5. Test that an entry from before the change still passes `pnpm verify-history`.
 
@@ -84,7 +96,14 @@ A new **section** also changes `SECTIONS` in `src/domain/card.ts`. All sections 
 
 ## Change who may do what
 
-The steps and rights are in `RULES` in `src/domain/lifecycle.ts`. If you change them, change `src/domain/version-state.ts` too, because it checks the same rules afterwards.
+| Right | Where |
+|---|---|
+| Submit, withdraw, approve, reject, reopen, retire | `RULES` in `src/domain/lifecycle.ts` |
+| Create and edit models | `canManage` in the same file |
+| Answer, confirm and add findings | `canAnswer`, `canConfirm`, `canReport` in `src/domain/vulnerabilities/finding.ts` |
+| Users, settings, review queue, Integrity | The functions in `src/services` for each of them |
+
+If you change steps or who may decide, change `src/domain/version-state.ts` too, because it checks the same rules afterwards.
 
 - **More freedom** is easy to add, but ask your auditors first.
 - **Stricter rules** make old entries look like violations, unless the check only applies them from a certain date.

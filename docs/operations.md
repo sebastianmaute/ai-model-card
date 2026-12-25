@@ -22,6 +22,8 @@ pnpm start
   pg_dump -U postgres -Fc -f modelcard.dump modelcard
   ```
 
+  [Restore a backup](#restore-a-backup) shows the way back.
+
 ## Daily commands
 
 | Command | Why daily |
@@ -29,7 +31,7 @@ pnpm start
 | `pnpm anchor-history` | Outside proofs only cover entries up to the last run. See [Evidence](evidence.md#outside-proofs-optional) |
 | `pnpm check-vulnerabilities` | After three days without a complete check, pages say "Check out of date". See [Vulnerabilities](vulnerabilities.md) |
 
-Run them in this order, from the project folder, with an account that can read `.env`. Both exit with 1 if something needs your attention, so let the scheduler report that. Neither runs by itself.
+Run them in this order, from the project folder, with an account that can read `.env`. Neither runs by itself. Both exit with 1 if something failed or the history has problems. **Make sure that someone hears about it**, because nobody looks into a log file every day. `check-vulnerabilities` exits with 0 even if OSV refused single packages: it names them, and they count as not checked.
 
 **Windows Task Scheduler:** create one task for each command, with the project folder in **Start in**:
 
@@ -38,14 +40,39 @@ Run them in this order, from the project folder, with an account that can read `
 | Program | `cmd` |
 | Arguments | `/c "pnpm anchor-history >> D:\proofs\anchor.log 2>&1"` |
 
+The folder for the log must exist. Task Scheduler sends no messages: a failure only appears as `0x1` under **Last Run Result**. Let your monitoring watch this value, or look at it regularly.
+
 **Linux (cron):**
 
 ```
-15 3 * * * cd /srv/model-card && pnpm anchor-history >> /var/log/model-card/anchor.log 2>&1
-45 3 * * * cd /srv/model-card && pnpm check-vulnerabilities >> /var/log/model-card/check.log 2>&1
+PATH=/usr/local/bin:/usr/bin:/bin
+MAILTO=admin@example.com
+15 3 * * * (cd /srv/model-card && pnpm anchor-history) >> /var/log/model-card/anchor.log 2>&1 || echo "anchor-history failed. See anchor.log."
+45 3 * * * (cd /srv/model-card && pnpm check-vulnerabilities) >> /var/log/model-card/check.log 2>&1 || echo "check-vulnerabilities failed. See check.log."
 ```
 
+Cron sends an email with the text after `echo`, but only if the server can send emails. `PATH` must contain the folders of `node` and `pnpm` (`which node pnpm` shows them), and the folder for the logs must exist.
+
 Keep the output of `anchor-history` somewhere that database administrators cannot change. [Evidence](evidence.md#outside-proofs-optional) explains why.
+
+## Restore a backup
+
+1. Stop the app.
+2. On the same server, keep the present database under another name until everything works again:
+
+   ```
+   psql -U postgres -c "ALTER DATABASE modelcard RENAME TO modelcard_old"
+   ```
+
+3. Create an empty database, and fill it from the backup. The first command asks for the passwords of both accounts: enter those from your `.env`.
+
+   ```
+   psql -U postgres -f scripts/setup-db.sql
+   pg_restore -U postgres -d modelcard modelcard.dump
+   ```
+
+4. Restore `.env` and the signing key, and use the version of the app that belongs to the backup.
+5. Run `pnpm verify-history`, and compare the result with saved output. Entries from after the backup are missing. Then start the app.
 
 ## Accounts
 
@@ -81,7 +108,7 @@ Do this if the key may have been read by someone else, or if your rules ask for 
 6. Run `pnpm verify-history`, and compare the result with output that you saved before. If you use evidence packages, also run `pnpm build:tool` and give auditors the new file.
 7. If the vulnerability check is switched on, look for your own packages on the **Components** pages. The app now recognises more private repositories, but only in files uploaded from now on. Add patterns for the others to `VULNERABILITY_PRIVATE_PACKAGES`, which also apply to saved lists.
 
-If something goes wrong, stop the app and restore the backup together with the old version.
+If something goes wrong, [restore the backup](#restore-a-backup) together with the old version.
 
 ## If something goes wrong
 
