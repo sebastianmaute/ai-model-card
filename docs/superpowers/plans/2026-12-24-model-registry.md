@@ -27,7 +27,7 @@
 
 ## Reuse from AI PM Cockpit
 
-Source: `C:\Projects\aipm-cockpit`, version 1.23.1, commit `ee38b51e9`. Read from it only; never change it, and never read its `.env.local`. Copy the code, without a runtime dependency between the projects. Each copied or adapted file starts with a comment naming its source file and version. Leave out references to that project's internal register (`§…`) and features this app lacks.
+Source: the project folder of AI PM Cockpit, version 1.23.1, commit `ee38b51e9`. Read from it only; never change it, and never read its `.env.local`. Copy the code, without a runtime dependency between the projects. Each copied or adapted file starts with a comment naming its source file and version. Leave out references to that project's internal register (`§…`) and features this app lacks.
 
 | Source | Goes to | Change | Task |
 |---|---|---|---|

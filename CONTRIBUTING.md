@@ -27,7 +27,11 @@ The tests create their own databases `modelcard_test_1` to `modelcard_test_8` an
 2. Write a test that fails, then the code.
 3. Update the documents, and `CHANGELOG.md` under `## [Unreleased]` if users or operators notice the change.
 4. Run `pnpm check`, and `pnpm test:e2e` if a page changed.
-5. Open a pull request. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org), such as `fix: keep the text after a failed save`.
+5. Open a pull request. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org), such as `fix: keep the text after a failed save`. GitHub then repeats lint, types and all tests on Linux (`.github/workflows/checks.yml`).
+
+Your name and email address become part of every commit, and stay visible in a public repository. GitHub can [hide your address](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address).
+
+Actions in `.github/workflows` are pinned to a full commit, because a tag can be moved to other code. Dependabot suggests updates for them and for the packages.
 
 ### Rules that are easy to break
 
