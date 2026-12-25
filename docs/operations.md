@@ -57,19 +57,24 @@ Keep the output of `anchor-history` somewhere that database administrators canno
 
 ## Restore a backup
 
-1. Stop the app.
-2. On the same server, keep the present database under another name until everything works again:
+A backup brings back **everything** as it was: also old passwords, roles, settings and approvals. Steps 7 and 8 correct this, so do not leave them out.
+
+1. Stop the app, and pause both daily commands until step 8 is done.
+2. **On the same server,** keep the present database under another name until everything works again:
 
    ```
    psql -U postgres -c "ALTER DATABASE modelcard RENAME TO modelcard_old"
    ```
 
-3. Get the version of the app that belongs to the backup. Restore the `.env` and the signing key that were saved with it.
-4. Create an empty database, and fill it from the backup. The first command asks for a password for each account. For `modelcard_app`, enter the one from `DATABASE_URL` in `.env` (with the real characters in place of percent codes such as `%40`). For `modelcard_owner`, you can choose a new one if you do not know the old one.
+3. Get the version of the app that belongs to the backup, and choose the right `.env` and signing key:
+   - **On the same server,** keep the present ones. The saved ones could contain a password or key that was replaced for safety, or lack names of private packages, which would then be sent to OSV.
+   - **On a new server, or if they are lost,** use the saved ones. Then think about what has changed since the backup, above all `VULNERABILITY_PRIVATE_PACKAGES`, passwords and the signing key.
+4. Create an empty database, and fill it from the backup. The first command asks for a password for each account. For `modelcard_app`, enter the one from `DATABASE_URL` in `.env` (with the real characters in place of percent codes such as `%40`). For `modelcard_owner`, you can choose a new one. The last command removes a right that only the tests need.
 
    ```
    psql -U postgres -f scripts/setup-db.sql
    pg_restore -U postgres -d modelcard modelcard.dump
+   psql -U postgres -c "ALTER ROLE modelcard_owner NOCREATEDB"
    ```
 
 5. **Sign everyone out,** because the backup also contains old sessions:
@@ -78,7 +83,7 @@ Keep the output of `anchor-history` somewhere that database administrators canno
    psql -U postgres -d modelcard -c "DELETE FROM sessions"
    ```
 
-6. Prepare the app, and check the history. Entries from after the backup are missing:
+6. Prepare the app, and check the history:
 
    ```
    pnpm install --frozen-lockfile
@@ -86,14 +91,26 @@ Keep the output of `anchor-history` somewhere that database administrators canno
    pnpm verify-history
    ```
 
-7. Find out what was undone. Accounts, roles, passwords and approvals are as they were at the time of the backup. If you still have the present database, run both commands for `modelcard` and for `modelcard_old`, and compare:
+   Entries from after the backup are missing. Note the number of entries that the last command prints.
+
+7. Find out what was undone. If you still have the database from before, this lists every change since the backup. Put the number from step 6 in place of `123`:
 
    ```
-   psql -U postgres -d modelcard_old -c "SELECT email, role, is_active FROM users ORDER BY email"
-   psql -U postgres -d modelcard_old -c "SELECT m.name, v.label, v.status FROM model_versions v JOIN models m ON m.id = v.model_id ORDER BY 1, 2"
+   psql -U postgres -d modelcard_old -c "SELECT h.at, h.action, a.email AS changed_by, s.email AS account, m.name, v.label FROM history_entries h LEFT JOIN users a ON a.id = h.actor_id LEFT JOIN users s ON s.id = h.subject_user_id LEFT JOIN models m ON m.id = h.model_id LEFT JOIN model_versions v ON v.id = h.version_id WHERE h.seq > 123 ORDER BY h.seq"
    ```
 
-8. Start the app with `pnpm start`, but let only an admin and an approver in at first. **Deactivate again** who had been deactivated, correct roles, set new passwords where they had been changed for safety, and **retire again** what had been retired. Then open it for everyone.
+   If you do not have it, ask those responsible what has changed. Give everyone a new password, because nobody knows which ones were changed for safety.
+
+8. Start the app with `pnpm start`, but let only admins and approvers in at first, for example with `allow` and `deny` in nginx. Then repeat what matters for safety:
+
+   | Action in the list | What to do |
+   |---|---|
+   | `update_user` | Deactivate the person again, or correct the role |
+   | `change_password`, `reset_password` | Set a new password. The old one works again |
+   | `retire` | Retire the version again |
+   | `change_settings` | Correct the timestamp service, trusted certificates and signing certificate on the **Settings** page |
+
+   Tell the owners which other work is lost. Then open the app for everyone, and switch the daily commands on again.
 
 ## Accounts
 
