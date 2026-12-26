@@ -65,6 +65,10 @@ The admin adds everyone else on the **Users** page. Before others use the app, r
 | report a security problem | [Security policy](SECURITY.md) |
 | see what changed | [Changelog](CHANGELOG.md) |
 
+## Support
+
+If the app is useful to you, you can [support it on Ko-fi](https://ko-fi.com/sebastianmaute).
+
 ## Licence
 
 Copyright © 2026 Sebastian Maute

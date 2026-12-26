@@ -12,6 +12,7 @@ import { verifyHistory } from "@/services/integrity";
 import { createVersion, factsOf, getVersion } from "@/services/registry";
 import { approve } from "@/services/workflow";
 import { db, makeDraft, makeUser, ownerPool, submitDraft } from "./helpers";
+import { withinLimit } from "../speed";
 
 const component = (over: Partial<Component> = {}): Component => ({
   type: "pypi",
@@ -154,7 +155,7 @@ test("5,000 components are saved quickly, but not more", async () => {
   await expect(save(owner, versionId, many)).rejects.toThrow(ValidationFailed);
   const start = performance.now();
   await save(owner, versionId, many.slice(1));
-  expect(performance.now() - start).toBeLessThan(5_000);
+  expect(performance.now() - start).toBeLessThan(withinLimit(5_000));
   expect(await namesOf(versionId)).toHaveLength(5_000);
 });
 

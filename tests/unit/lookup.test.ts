@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Component } from "@/domain/vulnerabilities/component";
 import { lookupKey, lookupOf, spellingsOf } from "@/domain/vulnerabilities/lookup";
+import { withinLimit } from "../speed";
 
 const component = (over: Partial<Component> = {}): Component => ({
   type: "pypi",
@@ -76,7 +77,7 @@ describe("private packages", () => {
     expect(isPrivateNpm("anything", "**")).toBe(true);
     const start = performance.now();
     expect(isPrivateNpm("a".repeat(300), "*a*a*a*b")).toBe(false);
-    expect(performance.now() - start).toBeLessThan(500);
+    expect(performance.now() - start).toBeLessThan(withinLimit(500));
   });
 
   const isPrivate = (one: Partial<Component>, ...patterns: string[]) => "skipped" in lookupOf(component(one), patterns);

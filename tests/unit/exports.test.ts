@@ -6,6 +6,7 @@ import { toMarkdown } from "@/exports/markdown";
 import { toPdf } from "@/exports/pdf";
 import { FULL_CARD } from "../full-card";
 import { COMPONENT, answered, dataOf, sampleFinding, sampleVersion, vulnerabilityData } from "./export-samples";
+import { withinLimit } from "../speed";
 
 const TODAY = "2027-02-01";
 
@@ -70,7 +71,7 @@ test("text without spaces, such as a pasted picture, does not block the server",
   // Hashes instead of one repeated part, because pdfkit remembers what it has measured before.
   const pasted = Array.from({ length: 400 }, (_, i) => sha256(String(i))).join("");
   const card = { ...FULL_CARD, evaluation: pasted };
-  expect(await computingTime(() => toPdf(dataOf(sampleVersion({ card }), TODAY)))).toBeLessThan(3_000);
+  expect(await computingTime(() => toPdf(dataOf(sampleVersion({ card }), TODAY)))).toBeLessThan(withinLimit(3_000));
 }, 60_000);
 
 test.each([
@@ -82,7 +83,7 @@ test.each([
   ["very wide gaps", `a${"\t".repeat(10_000)}`, 100_000],
 ])("long text with only %s does not block the server", async (_name, part, length) => {
   const card = { ...FULL_CARD, evaluation: part.repeat(Math.ceil(length / part.length)).slice(0, length) };
-  expect(await computingTime(() => toPdf(dataOf(sampleVersion({ card }), TODAY)))).toBeLessThan(500);
+  expect(await computingTime(() => toPdf(dataOf(sampleVersion({ card }), TODAY)))).toBeLessThan(withinLimit(500));
 }, 60_000);
 
 const NOW = new Date(`${TODAY}T12:00:00Z`);
@@ -133,7 +134,7 @@ test("a PDF with many findings is made quickly", async () => {
   const findings = Array.from({ length: 1_000 }, (_, i) => sampleFinding({ id: String(i), vulnerabilityId: `CVE-2026-${10_000 + i}` }));
   const start = performance.now();
   expect(pageCount(await toPdf(about([COMPONENT], findings, NOW)))).toBeGreaterThan(10);
-  expect(performance.now() - start).toBeLessThan(3_000);
+  expect(performance.now() - start).toBeLessThan(withinLimit(3_000));
 }, 60_000);
 
 test("a package from before checks were recorded does not claim that there was none", () => {

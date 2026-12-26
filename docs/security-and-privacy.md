@@ -85,6 +85,7 @@ There is no function that exports or deletes everything about one person.
 
 - **An admin can set someone's password** and then sign in as them. The history shows that the password was set. Only single sign-on removes this risk, and the app does not have it yet.
 - **There is no second factor** for the login.
+- **An admin can make the server contact any web address,** also inside your network, by testing it as a timestamp service. This is intended, because companies can have their own service. The app follows no redirects. It only shows whether the address answered, and the names in the certificate of a real timestamp. If this is too much, limit the outgoing connections of the server.
 - **Whoever controls the server** controls the app, including the signing key.
 - **Whoever controls the database** can read everything, and can destroy data. Changes become visible, but are not prevented.
 
