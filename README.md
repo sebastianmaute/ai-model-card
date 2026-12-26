@@ -2,12 +2,18 @@
 
 An internal web app that documents AI and machine learning models as model cards, and shows which versions are approved for use.
 
+![The registry: a table of approved models with version, owner, risk, conditions and review date](docs/images/registry.png)
+
 - **Model cards** with seven sections (purpose, out-of-scope uses, training data, evaluation, limitations, risks, contacts) and optional details such as licence, datasets and file hash.
 - **Approval** by someone who did not work on the version. Every approval has an expiry date and can have conditions.
 - **History** that can only be added to. A hash chain makes later changes visible.
 - **Exports** as PDF, Markdown, JSON, and as an AI bill of materials in CycloneDX 1.6 and SPDX 3.0.
 - **Known vulnerabilities** in the software that a version runs with, what the owner says about them, and who confirmed it.
 - **Evidence packages** that an auditor can check without this app.
+
+![A model card: status, risk, owner, approval, exports and the sections of the card](docs/images/model-card.png)
+
+The models and people in the pictures are invented.
 
 ## Set up
 
@@ -26,6 +32,8 @@ You need Node.js 26, pnpm 12 and PostgreSQL 17 or later. Docker is not needed.
 6. Start the app with `pnpm dev`, and open <http://localhost:3000>.
 
 The admin adds everyone else on the **Users** page. Before others use the app, read [Operations](docs/operations.md): it needs HTTPS and a reverse proxy.
+
+## Roles
 
 | Role | Can do |
 |---|---|
@@ -67,7 +75,7 @@ The admin adds everyone else on the **Users** page. Before others use the app, r
 
 ## Support
 
-If the app is useful to you, you can [support it on Ko-fi](https://ko-fi.com/sebastianmaute).
+If the app is useful to you, you can support it through [GitHub Sponsors](https://github.com/sponsors/sebastianmaute) or [Ko-fi](https://ko-fi.com/sebastianmaute).
 
 ## Licence
 
